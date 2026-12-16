@@ -16,6 +16,7 @@
   var MAX_LOOKUP_CHARS = 80;
   var MAX_LOOKUP_WORDS = 10;
   var MAX_SPEECH_CHARS = 300;
+  var WORD_CHAR = /[A-Za-z\u00C0-\u024F\u1E00-\u1EFF'\u2019\u2011\-]/;
 
   /** A word or phrase as the app looks it up: one line, no edge punctuation, at most 80 characters. */
   function cleanLookupText(raw) {
@@ -32,6 +33,29 @@
   /** The key that makes a saved word unique regardless of case and spacing. */
   function vocabularyId(word) {
     return 'en:' + String(word == null ? '' : word).trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  /**
+   * Expands a [start, end) slice of text to whole words when either edge falls inside a word.
+   * Used to snap a drag selection before it is looked up.
+   */
+  function expandWordBoundaries(text, start, end) {
+    var source = String(text == null ? '' : text);
+    var length = source.length;
+    var from = start == null ? 0 : Math.max(0, Math.min(length, start));
+    var to = end == null ? from : Math.max(0, Math.min(length, end));
+    if (to < from) {
+      var swap = from;
+      from = to;
+      to = swap;
+    }
+    if (from < length && WORD_CHAR.test(source.charAt(from))) {
+      while (from > 0 && WORD_CHAR.test(source.charAt(from - 1))) from -= 1;
+    }
+    if (to > 0 && WORD_CHAR.test(source.charAt(to - 1))) {
+      while (to < length && WORD_CHAR.test(source.charAt(to))) to += 1;
+    }
+    return { start: from, end: to };
   }
 
   /** A page title on one line, cut to 200 characters. */
@@ -79,6 +103,7 @@
     vocabularyId: vocabularyId,
     cleanPageTitle: cleanPageTitle,
     cleanPageSentence: cleanPageSentence,
+    expandWordBoundaries: expandWordBoundaries,
     isPhrase: isPhrase,
     hostOf: hostOf,
     isHttpUrl: isHttpUrl

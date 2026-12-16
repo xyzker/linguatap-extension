@@ -1,4 +1,5 @@
 node_modules/
 .tmp-e2e/
-.DS_Store
+       .DS_Store
 *.log
+.pi/

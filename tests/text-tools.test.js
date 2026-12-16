@@ -25,6 +25,17 @@ test('vocabulary id ignores case and spacing', () => {
   assert.equal(tools.isPhrase('word'), false);
 });
 
+test('partial selections expand to whole words', () => {
+  assert.deepEqual(tools.expandWordBoundaries('hello world', 2, 4), { start: 0, end: 5 });
+  assert.deepEqual(tools.expandWordBoundaries('hello world', 3, 10), { start: 0, end: 11 });
+  assert.deepEqual(tools.expandWordBoundaries('hello world', 7, 9), { start: 6, end: 11 });
+  assert.deepEqual(tools.expandWordBoundaries('hello world', 5, 8), { start: 5, end: 11 });
+  assert.deepEqual(tools.expandWordBoundaries("don't stop", 1, 3), { start: 0, end: 5 });
+  assert.deepEqual(tools.expandWordBoundaries('hello world', 0, 5), { start: 0, end: 5 });
+  assert.deepEqual(tools.expandWordBoundaries('... hello ...', 4, 6), { start: 4, end: 9 });
+  assert.deepEqual(tools.expandWordBoundaries('', 0, 0), { start: 0, end: 0 });
+});
+
 test('page fields are sanitised', () => {
   assert.equal(tools.cleanPageTitle('  A\n\ntitle  '), 'A title');
   assert.equal(tools.cleanPageSentence(' A   sentence\nhere. '), 'A sentence here.');

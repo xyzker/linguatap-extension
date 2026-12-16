@@ -2,10 +2,11 @@
  * LinguaTap's page-side helper, adapted from the Android WebView's lookup.js and the
  * LookupPopup / WordCardParts UI for a desktop Chrome page.
  *
- * In Learn mode a click on ordinary text resolves the English word under the pointer and asks
- * the service worker for its Youdao dictionary entry. A text selection offers a small
- * "Look up" pill for phrases. Links, buttons, form fields and contenteditable text are never
- * claimed, so a page keeps working normally while Learn mode is on.
+ * In Learn mode hovering over (or clicking) ordinary text resolves the English word under the
+ * pointer and asks the service worker for its Youdao dictionary entry. Selecting text expands
+ * the selection to whole words and looks the phrase up automatically. Links, buttons, form
+ * fields and contenteditable text are never claimed, so a page keeps working normally while
+ * Learn mode is on.
  *
  * The word card lives in a closed-off shadow root on a custom <linguatap-root> element, so the
  * page's CSS cannot reach it and its text can never be interpreted as page HTML. Words in the
@@ -76,6 +77,27 @@
         };
   var speakText = typeof LT.speakText === 'function' ? LT.speakText : null;
   var stopSpeaking = typeof LT.stopSpeaking === 'function' ? LT.stopSpeaking : null;
+  var expandWordBoundaries =
+    typeof LT.expandWordBoundaries === 'function'
+      ? LT.expandWordBoundaries
+      : function (text, start, end) {
+          var source = String(text == null ? '' : text);
+          var length = source.length;
+          var from = start == null ? 0 : Math.max(0, Math.min(length, start));
+          var to = end == null ? from : Math.max(0, Math.min(length, end));
+          if (to < from) {
+            var swap = from;
+            from = to;
+            to = swap;
+          }
+          if (from < length && WORD_CHAR.test(source.charAt(from))) {
+            while (from > 0 && WORD_CHAR.test(source.charAt(from - 1))) from -= 1;
+          }
+          if (to > 0 && WORD_CHAR.test(source.charAt(to - 1))) {
+            while (to < length && WORD_CHAR.test(source.charAt(to))) to += 1;
+          }
+          return { start: from, end: to };
+        };
 
   // ---- Constants ----------------------------------------------------------
 
@@ -91,6 +113,10 @@
 
   var WORD_TAP_SLOP = 5;
   var LOOKUP_CARD_MAX_HEIGHT = 420;
+  var HOVER_INTENT_MS = 135;
+  var HOVER_PROBE_MS = 45;
+  var HIDE_DELAY_MS = 220;
+  var SELECTION_LOOKUP_DELAY_MS = 30;
 
   // ---- State --------------------------------------------------------------
 
@@ -102,10 +128,18 @@
   var host = null;
   var uiRoot = null;
   var cardEl = null;
-  var pillEl = null;
-  var pillSelection = null;
-  var pillTimer = 0;
   var toastEl = null;
+
+  var hoverIntentTimer = 0;
+  var hoverProbeTimer = 0;
+  var hideTimer = 0;
+  var selectionTimer = 0;
+  var hoverCandidate = null;
+  var lastPointerX = 0;
+  var lastPointerY = 0;
+  var pointerDown = false;
+  var pointerStart = null;
+  var suppressClickUntil = 0;
 
   var savedWordIds = Object.create(null);
   var savedWords = [];
@@ -487,27 +521,6 @@
     .lt-retry svg {
       width: 15px;
       height: 15px;
-    }
-    .lt-pill {
-      position: fixed;
-      pointer-events: auto;
-      width: 96px;
-      height: 38px;
-      border: 0;
-      border-radius: 19px;
-      padding: 0 14px;
-      background: #0f6d6a;
-      color: #ffffff;
-      font-size: 14px;
-      font-weight: 600;
-      line-height: 38px;
-      letter-spacing: 0.2px;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
-      cursor: pointer;
-      touch-action: manipulation;
-    }
-    .lt-pill:hover {
-      background: #0c5c59;
     }
     .lt-toast {
       position: fixed;
@@ -1619,7 +1632,13 @@
       lookupState.displayWord = entry && entry.word ? entry.word : query;
       lookupState.savedId = vocabularyId(lookupState.displayWord);
       lookupState.saved = !!savedWordIds[lookupState.savedId];
+      var shouldSave = !!lookupState.pendingSave;
+      lookupState.pendingSave = false;
       renderCard();
+      // R pressed while the dictionary request was still loading: save once the entry arrives.
+      if (shouldSave && lookupState && !lookupState.saved && !lookupState.saving) {
+        saveLookup();
+      }
     });
   }
 
@@ -1644,6 +1663,9 @@
     lookupToken += 1;
     var token = lookupToken;
     var savedId = vocabularyId(cleaned);
+    cancelHoverIntent();
+    clearHideTimer();
+    cancelSelectionTimer();
     lookupState = {
       token: token,
       query: cleaned,
@@ -1657,10 +1679,24 @@
       savedId: savedId,
       saved: !!savedWordIds[savedId],
       saving: false,
+      pendingSave: false,
+      mode: payload.mode === 'phrase' ? 'phrase' : 'word',
+      pinned: !!payload.pinned,
+      selectionText: payload.selectionText || '',
+      sourceWord: payload.highlightInfo
+        ? {
+            node: payload.highlightInfo.node,
+            start: payload.highlightInfo.start,
+            end: payload.highlightInfo.end
+          }
+        : null,
+      range:
+        payload.highlightRange && typeof payload.highlightRange.cloneRange === 'function'
+          ? payload.highlightRange.cloneRange()
+          : null,
       anchor: payload.anchor || null,
       position: null
     };
-    hidePill();
     ensureHost();
     clearLookupHighlight();
     if (payload.highlightInfo) paintLookupHighlight(payload.highlightInfo);
@@ -1725,10 +1761,16 @@
   }
 
   function closeLookup() {
-    if (!lookupState && !cardEl) {
+    cancelHoverIntent();
+    clearHideTimer();
+    cancelSelectionTimer();
+    cancelHoverProbe();
+    var state = lookupState;
+    if (!state && !cardEl) {
       clearLookupHighlight();
       return;
     }
+    if (state) clearPhraseSelection(state);
     lookupState = null;
     lookupToken += 1;
     speechEpoch += 1;
@@ -1738,93 +1780,184 @@
     cardEl = null;
   }
 
-  // ---- Phrase selection pill ----------------------------------------------
+  // ---- Phrase selection and hover lookup ----------------------------------
 
-  function hidePill() {
-    if (pillTimer) {
-      clearTimeout(pillTimer);
-      pillTimer = 0;
+  function cancelHoverIntent() {
+    if (hoverIntentTimer) {
+      clearTimeout(hoverIntentTimer);
+      hoverIntentTimer = 0;
     }
-    if (pillEl && pillEl.parentNode) pillEl.parentNode.removeChild(pillEl);
-    pillEl = null;
-    pillSelection = null;
   }
 
-  function positionPill(box) {
-    if (!pillEl) return;
-    var width = 96;
-    var height = 38;
-    var margin = 8;
-    var vw = window.innerWidth;
-    var vh = window.innerHeight;
-    var left = box.left + box.width / 2 - width / 2;
-    left = Math.max(margin, Math.min(left, vw - width - margin));
-    var top = box.bottom + 10;
-    if (top + height > vh - margin) top = box.top - height - 10;
-    if (top < margin) top = margin;
-    pillEl.style.left = left + 'px';
-    pillEl.style.top = top + 'px';
+  function clearHideTimer() {
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = 0;
+    }
   }
 
-  function showPill(info) {
-    ensureHost();
-    if (!pillEl) {
-      pillEl = el('button', 'lt-pill', 'Look up');
-      pillEl.type = 'button';
-      pillEl.setAttribute('data-linguatap-ui', '');
-      var handled = 0;
-      function activate(event) {
-        if (event) {
-          event.preventDefault();
-          event.stopPropagation();
-          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+  function cancelSelectionTimer() {
+    if (selectionTimer) {
+      clearTimeout(selectionTimer);
+      selectionTimer = 0;
+    }
+  }
+
+  function cancelHoverProbe() {
+    if (hoverProbeTimer) {
+      clearTimeout(hoverProbeTimer);
+      hoverProbeTimer = 0;
+    }
+  }
+
+  function scheduleHideLookup(delay) {
+    if (!lookupState || lookupState.pinned) return;
+    // Never postpone an already scheduled close: roaming across a page must not keep the
+    // card alive forever.
+    if (hideTimer) return;
+    hideTimer = setTimeout(function () {
+      hideTimer = 0;
+      if (lookupState && !lookupState.pinned) closeLookup();
+    }, delay == null ? HIDE_DELAY_MS : delay);
+  }
+
+  // ---- Selection snapping to whole words ----------------------------------
+
+  function blockTextModel(block) {
+    var walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null);
+    var nodes = [];
+    var pieces = [];
+    var node;
+    while ((node = walker.nextNode())) {
+      var text = node.nodeValue || '';
+      if (!text) continue;
+      nodes.push(node);
+      pieces.push(text);
+    }
+    return { block: block, nodes: nodes, joined: pieces.join('') };
+  }
+
+  function blockOffsetAt(model, container, offset) {
+    try {
+      var range = document.createRange();
+      range.setStart(model.block, 0);
+      range.setEnd(container, offset);
+      return Math.min(model.joined.length, range.toString().length);
+    } catch (_error) {
+      return -1;
+    }
+  }
+
+  function blockPositionAt(model, offset) {
+    var nodes = model.nodes;
+    if (!nodes.length) return null;
+    if (offset <= 0) return { node: nodes[0], offset: 0 };
+    var total = 0;
+    for (var i = 0; i < nodes.length; i += 1) {
+      var length = (nodes[i].nodeValue || '').length;
+      if (offset <= total + length) return { node: nodes[i], offset: offset - total };
+      total += length;
+    }
+    var last = nodes[nodes.length - 1];
+    return { node: last, offset: (last.nodeValue || '').length };
+  }
+
+  /** Pulls selection edges that fall inside a word out to the whole word. */
+  function snapRangeToWords(range) {
+    var before;
+    try {
+      before = range.toString();
+    } catch (_error) {
+      return false;
+    }
+    var startBlock = blockContainer(range.startContainer);
+    var endBlock = blockContainer(range.endContainer);
+    if (!startBlock && !endBlock) return false;
+    var changed = false;
+    try {
+      var startModel = startBlock ? blockTextModel(startBlock) : null;
+      var endModel = endBlock
+        ? endBlock === startBlock
+          ? startModel
+          : blockTextModel(endBlock)
+        : null;
+      var startOffset = startModel
+        ? blockOffsetAt(startModel, range.startContainer, range.startOffset)
+        : -1;
+      var endOffset = endModel
+        ? blockOffsetAt(endModel, range.endContainer, range.endOffset)
+        : -1;
+      if (startModel && endModel && startModel === endModel && startOffset >= 0 && endOffset >= 0) {
+        var bounds = expandWordBoundaries(startModel.joined, startOffset, endOffset);
+        if (bounds.start !== startOffset) {
+          var startPos = blockPositionAt(startModel, bounds.start);
+          if (startPos) {
+            range.setStart(startPos.node, startPos.offset);
+            changed = true;
+          }
         }
-        // pointerdown can arrive just before the click collapses the selection; the snapshot
-        // makes either path safe.
-        var now = Date.now();
-        if (now - handled < 400) return;
-        handled = now;
-        var current = pillSelection;
-        if (!current) {
-          hidePill();
-          return;
+        if (bounds.end !== endOffset) {
+          var endPos = blockPositionAt(startModel, bounds.end);
+          if (endPos) {
+            range.setEnd(endPos.node, endPos.offset);
+            changed = true;
+          }
         }
-        var range = current.range;
-        var text = current.text;
-        var sentence = sentenceAroundRange(range);
-        var rect = rectOfRange(range);
-        var cloneRange = null;
-        try {
-          cloneRange = range.cloneRange();
-        } catch (_error) {
-          cloneRange = null;
+      } else {
+        if (startModel && startOffset >= 0) {
+          var startBounds = expandWordBoundaries(startModel.joined, startOffset, startOffset);
+          if (startBounds.start !== startOffset) {
+            var startOnly = blockPositionAt(startModel, startBounds.start);
+            if (startOnly) {
+              range.setStart(startOnly.node, startOnly.offset);
+              changed = true;
+            }
+          }
         }
-        hidePill();
-        try {
-          if (window.getSelection()) window.getSelection().removeAllRanges();
-        } catch (_error) {
-          // noop
+        if (endModel && endOffset >= 0) {
+          var endBounds = expandWordBoundaries(endModel.joined, endOffset, endOffset);
+          if (endBounds.end !== endOffset) {
+            var endOnly = blockPositionAt(endModel, endBounds.end);
+            if (endOnly) {
+              range.setEnd(endOnly.node, endOnly.offset);
+              changed = true;
+            }
+          }
         }
-        openLookup({
-          word: text,
-          sentence: sentence,
-          url: location.href,
-          title: document.title,
-          anchor: buildAnchor(rect),
-          highlightRange: cloneRange
-        });
       }
-      pillEl.addEventListener('pointerdown', activate, true);
-      pillEl.addEventListener('mousedown', activate, true);
-      pillEl.addEventListener('click', activate, true);
-      uiRoot.appendChild(pillEl);
+    } catch (_error) {
+      return false;
     }
-    pillSelection = info;
-    pillEl.style.display = 'block';
-    var box = info.range.getBoundingClientRect();
-    pillEl.style.left = '8px';
-    pillEl.style.top = '8px';
-    positionPill(box);
+    if (!changed) return false;
+    try {
+      return range.toString() !== before;
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function rangesEqual(a, b) {
+    if (!a || !b) return false;
+    try {
+      return (
+        a.compareBoundaryPoints(Range.START_TO_START, b) === 0 &&
+        a.compareBoundaryPoints(Range.END_TO_END, b) === 0
+      );
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function clearPhraseSelection(state) {
+    if (!state || state.mode !== 'phrase' || !state.selectionText) return;
+    try {
+      var selection = window.getSelection();
+      if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+      if (collapseSpace(selection.toString()) !== collapseSpace(state.selectionText)) return;
+      selection.removeAllRanges();
+    } catch (_error) {
+      // noop
+    }
   }
 
   function selectionInfo() {
@@ -1832,46 +1965,279 @@
     var selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
     var range = selection.getRangeAt(0);
-    var text = clipQuery(selection.toString());
-    if (!text || !LETTER.test(text)) return null;
     if (isUiNode(selection.anchorNode) || isUiNode(selection.focusNode)) return null;
     var anchorEl =
       selection.anchorNode && selection.anchorNode.nodeType === 3
         ? selection.anchorNode.parentElement
         : selection.anchorNode;
     if (isEditable(anchorEl) || isPageChrome(anchorEl)) return null;
-    return { text: text, range: range };
+
+    // Partial-word drags become whole-word selections (visual selection included).
+    if (snapRangeToWords(range)) {
+      try {
+        selection.removeAllRanges();
+        selection.addRange(range);
+      } catch (_error) {
+        // The snapped range still describes the same phrase.
+      }
+    }
+
+    var rawText = '';
+    try {
+      rawText = range.toString();
+    } catch (_error) {
+      rawText = '';
+    }
+    var text = clipQuery(rawText);
+    if (!text || !LETTER.test(text)) return null;
+    return { text: text, rawText: rawText, range: range };
   }
 
-  function schedulePill() {
-    if (!learnMode) {
-      hidePill();
+  function isSelectionLookupOpen(info) {
+    if (!lookupState || lookupState.mode !== 'phrase') return false;
+    if (lookupState.query !== info.text) return false;
+    if (!lookupState.range) return false;
+    return rangesEqual(lookupState.range, info.range);
+  }
+
+  function scheduleSelectionLookup(delay) {
+    if (!learnMode) return;
+    cancelSelectionTimer();
+    selectionTimer = setTimeout(function () {
+      selectionTimer = 0;
+      if (!learnMode || pointerDown) return;
+      var info = selectionInfo();
+      if (!info) return;
+      if (isSelectionLookupOpen(info)) return;
+      var rect = rectOfRange(info.range);
+      if (!rect) return;
+      var cloneRange = null;
+      try {
+        cloneRange = info.range.cloneRange();
+      } catch (_error) {
+        cloneRange = null;
+      }
+      var sentence = sentenceAroundRange(info.range);
+      cancelHoverIntent();
+      clearHideTimer();
+      openLookup({
+        word: info.text,
+        sentence: sentence,
+        url: location.href,
+        title: document.title,
+        anchor: buildAnchor(rect),
+        highlightRange: cloneRange,
+        mode: 'phrase',
+        pinned: false,
+        selectionText: info.rawText
+      });
+    }, delay == null ? SELECTION_LOOKUP_DELAY_MS : delay);
+  }
+
+  // ---- Hover lookup --------------------------------------------------------
+
+  function sameWordSource(source, info) {
+    return !!(
+      source &&
+      info &&
+      source.node === info.node &&
+      source.start === info.start &&
+      source.end === info.end
+    );
+  }
+
+  function wordAtPoint(x, y) {
+    var element = document.elementFromPoint ? document.elementFromPoint(x, y) : null;
+    if (!element) return null;
+    if (isEditable(element) || isPageChrome(element) || isUiNode(element)) return null;
+    var caret = caretAt(x, y);
+    if (!caret) return null;
+    var info = wordAt(caret.node, caret.offset);
+    if (!info) return null;
+    if (!isOnWord(info, x, y)) return null;
+    var parent = info.node.parentElement;
+    if (!parent || isEditable(parent) || isPageChrome(parent) || isUiNode(info.node)) return null;
+    return info;
+  }
+
+  function pointInRect(rect, x, y, padding) {
+    if (!rect) return false;
+    var left = Number(rect.left);
+    var top = Number(rect.top);
+    var right = rect.right != null ? Number(rect.right) : left + Number(rect.width || 0);
+    var bottom = rect.bottom != null ? Number(rect.bottom) : top + Number(rect.height || 0);
+    var pad = padding || 0;
+    return x >= left - pad && x <= right + pad && y >= top - pad && y <= bottom + pad;
+  }
+
+  function isPointInLookupTarget(x, y, padding) {
+    var pad = padding == null ? 6 : padding;
+    if (cardEl && cardEl.isConnected) {
+      try {
+        if (pointInRect(cardEl.getBoundingClientRect(), x, y, pad)) return true;
+      } catch (_error) {
+        // noop
+      }
+    }
+    if (!lookupState) return false;
+    if (lookupState.range && typeof lookupState.range.getClientRects === 'function') {
+      try {
+        var rects = lookupState.range.getClientRects();
+        for (var i = 0; i < rects.length; i += 1) {
+          if (pointInRect(rects[i], x, y, pad)) return true;
+        }
+      } catch (_error) {
+        // noop
+      }
+    }
+    return pointInRect(lookupState.anchor, x, y, pad);
+  }
+
+  function probeHover() {
+    hoverProbeTimer = 0;
+    if (!learnMode || pointerDown) return;
+    if (lookupState && lookupState.mode === 'phrase') return;
+    try {
+      var selection = window.getSelection();
+      if (selection && !selection.isCollapsed) {
+        hoverCandidate = null;
+        cancelHoverIntent();
+        return;
+      }
+    } catch (_error) {
+      // noop
+    }
+    var x = lastPointerX;
+    var y = lastPointerY;
+    var info = wordAtPoint(x, y);
+    if (!info) {
+      hoverCandidate = null;
+      cancelHoverIntent();
+      if (lookupState && !lookupState.pinned && !isPointInLookupTarget(x, y)) {
+        scheduleHideLookup(HIDE_DELAY_MS);
+      }
       return;
     }
-    if (pillTimer) clearTimeout(pillTimer);
-    // Do not remove an existing pill immediately: the same click that collapses the selection
-    // is often the click that activates the pill. Let click fire first.
-    pillTimer = setTimeout(function () {
-      pillTimer = 0;
-      var info = selectionInfo();
-      if (!info) {
-        hidePill();
-        return;
+    clearHideTimer();
+    if (lookupState && lookupState.mode === 'word' && sameWordSource(lookupState.sourceWord, info)) {
+      hoverCandidate = { node: info.node, start: info.start, end: info.end };
+      cancelHoverIntent();
+      return;
+    }
+    if (
+      hoverCandidate &&
+      hoverCandidate.node === info.node &&
+      hoverCandidate.start === info.start &&
+      hoverCandidate.end === info.end
+    ) {
+      return;
+    }
+    hoverCandidate = { node: info.node, start: info.start, end: info.end };
+    cancelHoverIntent();
+    hoverIntentTimer = setTimeout(function () {
+      hoverIntentTimer = 0;
+      if (!learnMode || pointerDown) return;
+      try {
+        var liveSelection = window.getSelection();
+        if (liveSelection && !liveSelection.isCollapsed) return;
+      } catch (_error) {
+        // noop
       }
-      if (pillEl && pillSelection && pillSelection.text === info.text) {
-        pillSelection = info;
-        positionPill(info.range.getBoundingClientRect());
-        return;
-      }
-      hidePill();
-      showPill(info);
-    }, 180);
+      var fresh = wordAtPoint(lastPointerX, lastPointerY);
+      if (!fresh || !sameWordSource(hoverCandidate, fresh)) return;
+      openLookup({
+        word: fresh.word,
+        sentence: sentenceAround(fresh),
+        url: location.href,
+        title: document.title,
+        anchor: buildAnchor(rectOfWord(fresh)),
+        highlightInfo: { node: fresh.node, start: fresh.start, end: fresh.end },
+        mode: 'word',
+        pinned: false
+      });
+    }, HOVER_INTENT_MS);
   }
 
-  // ---- Taps / clicks ------------------------------------------------------
+  function onPointerMove(event) {
+    lastPointerX = event.clientX;
+    lastPointerY = event.clientY;
+    if (!learnMode) return;
+    if (eventOnPluginUi(event)) {
+      clearHideTimer();
+      cancelHoverIntent();
+      hoverCandidate = null;
+      return;
+    }
+    if (lookupState && lookupState.mode === 'phrase') {
+      if (isPointInLookupTarget(event.clientX, event.clientY, 8)) clearHideTimer();
+      else scheduleHideLookup(HIDE_DELAY_MS);
+      return;
+    }
+    if (pointerDown) {
+      cancelHoverIntent();
+      hoverCandidate = null;
+      return;
+    }
+    try {
+      var selection = window.getSelection();
+      if (selection && !selection.isCollapsed) {
+        cancelHoverIntent();
+        hoverCandidate = null;
+        return;
+      }
+    } catch (_error) {
+      // noop
+    }
+    if (hoverProbeTimer) return;
+    hoverProbeTimer = setTimeout(probeHover, HOVER_PROBE_MS);
+  }
+
+  // ---- Taps / clicks / selection / hover -----------------------------------
+
+  function onPointerDown(event) {
+    if (eventOnPluginUi(event)) return;
+    cancelHoverIntent();
+    hoverCandidate = null;
+    if (event.button !== undefined && event.button !== 0) return;
+    pointerDown = true;
+    pointerStart = { x: event.clientX, y: event.clientY };
+    cancelSelectionTimer();
+  }
+
+  function onPointerUp(event) {
+    var wasDown = pointerDown;
+    pointerDown = false;
+    cancelHoverIntent();
+    hoverCandidate = null;
+    if (pointerStart) {
+      var dx = event.clientX - pointerStart.x;
+      var dy = event.clientY - pointerStart.y;
+      if (dx * dx + dy * dy > 16) suppressClickUntil = Date.now() + 350;
+    }
+    pointerStart = null;
+    if (event.button !== undefined && event.button !== 0) return;
+    if (!wasDown) return;
+    scheduleSelectionLookup(SELECTION_LOOKUP_DELAY_MS);
+  }
+
+  function onPointerCancel() {
+    pointerDown = false;
+    pointerStart = null;
+    cancelHoverIntent();
+    cancelHoverProbe();
+    hoverCandidate = null;
+  }
 
   function onDocumentClick(event) {
     if (eventOnPluginUi(event)) return;
+    if (Date.now() < suppressClickUntil) return;
+    // A click that follows a drag-select must not close the phrase card before it opens.
+    try {
+      var selection = window.getSelection();
+      if (selection && !selection.isCollapsed) return;
+    } catch (_error) {
+      // noop
+    }
     if (lookupState) closeLookup();
     if (!learnMode) return;
     if (event.defaultPrevented) return;
@@ -1879,7 +2245,6 @@
     var target = event.target;
     if (!target || target.nodeType !== 1) return;
     if (isEditable(target) || isPageChrome(target)) return;
-    if (window.getSelection && !window.getSelection().isCollapsed) return;
 
     var caret = caretAt(event.clientX, event.clientY);
     if (!caret) return;
@@ -1890,7 +2255,9 @@
 
     event.preventDefault();
     event.stopPropagation();
-    hidePill();
+    cancelHoverIntent();
+    clearHideTimer();
+    cancelSelectionTimer();
     var rect = rectOfWord(info);
     var sentence = sentenceAround(info);
     openLookup({
@@ -1899,50 +2266,84 @@
       url: location.href,
       title: document.title,
       anchor: buildAnchor(rect),
-      highlightInfo: { node: info.node, start: info.start, end: info.end }
+      highlightInfo: { node: info.node, start: info.start, end: info.end },
+      mode: 'word',
+      pinned: true
     });
   }
 
+  function onSelectionChange() {
+    if (!learnMode || pointerDown) return;
+    if (selectionTimer) return;
+    scheduleSelectionLookup(160);
+  }
+
+  function onViewportChange() {
+    cancelHoverIntent();
+    cancelHoverProbe();
+    hoverCandidate = null;
+    if (lookupState && !lookupState.pinned) closeLookup();
+  }
+
+  function keyTargetIsEditable(event) {
+    var candidates = [document.activeElement, event.target];
+    if (typeof event.composedPath === 'function') {
+      var path = event.composedPath();
+      for (var i = 0; i < path.length && i < 8; i += 1) candidates.push(path[i]);
+    }
+    for (var j = 0; j < candidates.length; j += 1) {
+      var target = candidates[j];
+      if (target && target.nodeType === 3) target = target.parentElement;
+      if (isEditable(target)) return true;
+    }
+    return false;
+  }
+
   function onKeyDown(event) {
-    if (event.key !== 'Escape' && event.key !== 'Esc') return;
-    if (lookupState) {
-      closeLookup();
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+    if (event.isComposing) return;
+    if (event.key === 'Escape' || event.key === 'Esc') {
+      if (lookupState) {
+        closeLookup();
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+      }
       return;
     }
-    if (pillEl) hidePill();
+    if (!lookupState) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key !== 'r' && event.key !== 'R') return;
+    if (event.repeat) return;
+    if (keyTargetIsEditable(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+    if (lookupState.saved || lookupState.saving) return;
+    if (lookupState.loading) {
+      lookupState.pendingSave = true;
+      return;
+    }
+    saveLookup();
   }
 
   // ---- Wiring -------------------------------------------------------------
 
   function init() {
     document.addEventListener('click', onDocumentClick, true);
-    document.addEventListener('selectionchange', function () {
-      schedulePill();
-    });
-    document.addEventListener('mouseup', function () {
-      schedulePill();
-    });
+    document.addEventListener('selectionchange', onSelectionChange);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('pointerup', onPointerUp, true);
+    document.addEventListener('pointercancel', onPointerCancel, true);
+    document.addEventListener('pointermove', onPointerMove, { passive: true, capture: true });
     document.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener(
-      'scroll',
-      function () {
-        hidePill();
-      },
-      { passive: true }
-    );
-    window.addEventListener(
-      'resize',
-      function () {
-        hidePill();
-      },
-      { passive: true }
-    );
+    document.documentElement.addEventListener('mouseleave', function () {
+      if (lookupState && !lookupState.pinned) scheduleHideLookup(HIDE_DELAY_MS);
+    });
+    window.addEventListener('blur', onPointerCancel);
+    window.addEventListener('scroll', onViewportChange, { passive: true });
+    window.addEventListener('resize', onViewportChange, { passive: true });
     window.addEventListener('pagehide', function () {
       closeLookup();
-      hidePill();
       clearLookupHighlight();
       clearSavedHighlight();
     });
@@ -1955,7 +2356,7 @@
             learnMode = normalizeSettings(
               data ? data[STORAGE_KEYS.SETTINGS] : undefined
             ).learnMode;
-            if (!learnMode) hidePill();
+            if (!learnMode) closeLookup();
             applyVocabulary(data ? data[STORAGE_KEYS.VOCABULARY] : undefined);
           })
           .catch(function () {
@@ -1965,7 +2366,7 @@
           if (areaName !== 'local' || !changes) return;
           if (changes[STORAGE_KEYS.SETTINGS]) {
             learnMode = normalizeSettings(changes[STORAGE_KEYS.SETTINGS].newValue).learnMode;
-            if (!learnMode) hidePill();
+            if (!learnMode) closeLookup();
           }
           if (changes[STORAGE_KEYS.VOCABULARY]) {
             applyVocabulary(changes[STORAGE_KEYS.VOCABULARY].newValue);
