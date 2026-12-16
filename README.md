@@ -3,9 +3,9 @@
 A Manifest V3 Chrome extension version of the Android app **LinguaTap**.
 Read the web. Click a word. Keep it.
 
-It turns any ordinary web page into a place to learn English vocabulary: hover over (or click) an
-English word to see its IPA, hear its US pronunciation, read Chinese meanings and bilingual
-examples, and save the word (or a selected phrase) with the sentence it came from. Saved words are underlined on every
+It turns any ordinary web page into a place to learn English vocabulary: click an English word to
+see its IPA, hear its US pronunciation, read Chinese meanings and bilingual examples, and save
+the word (or a selected phrase) with the sentence it came from. Saved words are underlined on every
 page and kept in a local vocabulary book with search, filters, detail view and CSV export.
 
 No build step, no dependencies, no framework. Load the folder directly in Chrome or Edge.
@@ -15,16 +15,14 @@ No build step, no dependencies, no framework. Load the folder directly in Chrome
 ## Features
 
 - **Learn mode** — a global switch in the toolbar popup (on by default) with an `ON` badge.
-  With it on, hovering over or clicking ordinary page text looks the word up. Links, buttons,
+  With it on, clicking ordinary page text looks the word up. Links, buttons,
   inputs, textareas, selects, labels and `contenteditable` regions keep their normal behavior, and
-  hovering or clicking blank space around text still belongs to the page. Turning Learn mode off
+  clicking blank space around text still belongs to the page. Turning Learn mode off
   makes pages behave normally; saved-word underlines stay visible.
-- **Hover lookup** — resting the pointer on a word (~135 ms intent) opens the word card
-  automatically; moving away closes it, and clicking pins it open.
-- **Phrase lookup** — drag-select a phrase (up to 10 words / 80 characters). If the drag starts or
-  ends inside a word, the selection expands to the whole word; the phrase card then opens
-  automatically as one entry, without a separate **Look up** click, and closes when the pointer
-  moves away.
+- **Phrase lookup** — drag-select multiple words (up to 10 words / 80 characters). If the drag
+  starts or ends inside a word, the selection expands to the whole word; the phrase card then
+  opens automatically as one entry, without a separate **Look up** click, and closes when the
+  pointer moves away. Single words stay click-triggered.
 - **Word card** — anchored beside the word in a shadow-root overlay, with:
   - word, IPA and a US pronunciation pill (`Listen` when there is no IPA);
   - meanings grouped by part of speech (Simplified Chinese, via Youdao);
@@ -69,7 +67,7 @@ desktop web:
 | Android LinguaTap | Chrome extension |
 | --- | --- |
 | Built-in WebView browser, address bar, search box, tabs, tab switcher, session restore, bookmarks, full screen, zoom, download manager, file chooser, external intents, page error overlay | Left to Chrome (tabs, bookmarks, zoom, downloads, history, full screen all work as usual). |
-| Tap a word / long-press and drag a phrase | Hover or click a word / mouse-drag a phrase (partial words snap to whole words); **Esc** or clicking outside closes the card. |
+| Tap a word / long-press and drag a phrase | Click a word / mouse-drag a phrase (partial words snap to whole words); **Esc** or clicking outside closes the card. |
 | Learn mode button in the browser top bar | Toolbar action popup switch + `ON` badge + action title. |
 | Native `LookupPopup` beside the word | Shadow-DOM word card anchored beside the word on the page itself. |
 | Word painted with absolutely positioned `<div>` overlays | CSS Custom Highlight API for both the looked-up word and saved-word underlines. |
@@ -108,12 +106,11 @@ The test suite only needs Node.js 18+ (uses the built-in `node:test` runner).
 
 - **Toolbar icon** — opens the popup: Learn mode switch, vocabulary count and **Open**, and the
   **Try it on the sample page** button. The badge reads `ON` while Learn mode is on.
-- **Look up a word** — with Learn mode on, hover over a word (~135 ms) or click it. The card
-  loads the definition, speaks the word, and highlights it. Hover cards close when the pointer
-  moves away; clicking pins the card. Click the speaker/IPA pill to replay it.
-- **Look up a phrase** — drag-select text in a paragraph. A partial-word drag expands to whole
-  words and the phrase card opens automatically (no extra button). Sentences and selections are
-  clipped to the same limits as the Android app.
+- **Look up a word** — with Learn mode on, click any English word. The card loads the
+  definition, speaks the word, and highlights it. Click the speaker/IPA pill to replay it.
+- **Look up a phrase** — drag-select multiple words in a paragraph. A partial-word drag expands
+  to whole words and the phrase card opens automatically (no extra button). Sentences and
+  selections are clipped to the same limits as the Android app.
 - **Save** — click the bookmark-plus icon in the word card, or press `R` while the card is open. A
   toast says “Added to vocabulary”, the icon fills, and the word is underlined on pages. Click the
   filled bookmark to open the vocabulary book.
@@ -162,7 +159,7 @@ src/
   offscreen/
     offscreen.html, offscreen.js      Fetches and plays Youdao MP3 in a blob-backed Audio element
   content/
-    content.js                        Learn-mode hover/click/selection lookup, word card UI, underlines
+    content.js                        Learn-mode click/selection lookup, word card UI, underlines
     highlight.css                     ::highlight() styles for saved words and the looked-up word
   popup/
     popup.html, popup.css, popup.js   Toolbar popup: Learn mode, vocabulary count/Open, sample page
@@ -177,7 +174,7 @@ package.json                          `npm test`
 
 ### How a lookup flows
 
-1. `content.js` (isolated world) resolves the hovered/clicked word or selected phrase (expanded to
+1. `content.js` (isolated world) resolves the clicked word or selected phrase (expanded to
    whole words) with `caretAt` / `wordAt` and extracts the surrounding sentence with `sentenceAround`.
 2. It sends `{type: 'LINGUATAP_LOOKUP', word}` to `service-worker.js`.
 3. The service worker checks its in-memory LRU cache, otherwise fetches `dict.youdao.com/jsonapi`,
@@ -211,13 +208,13 @@ The tests use only Node's built-in test runner and cover:
 
 Manual test checklist:
 
-1. Load unpacked; the sample page opens. Hover over **serendipity** → card loads, speaks, shows
+1. Load unpacked; the sample page opens. Click **serendipity** → card loads, speaks, shows
    meanings and two examples; click the bookmark icon or press `R` → toast; open the vocabulary book
    from the popup.
-2. On any article, hover and click words, drag-select from the middle of one word to the middle of
+2. On any article, click words, drag-select from the middle of one word to the middle of
    another (the selection expands to whole words and the card opens automatically), press `Esc` /
    click outside; confirm links, inputs and buttons still work.
-3. Toggle Learn mode off in the popup → hover/click words does nothing; toggle back on.
+3. Toggle Learn mode off in the popup → clicking words does nothing; toggle back on.
 4. In the vocabulary book: search, filter Words/Phrases, open details, delete with confirmation,
    Export CSV and check the BOM/Chinese columns in Excel.
 5. After changing code: reload the extension on `chrome://extensions/` and refresh test tabs.
@@ -235,6 +232,8 @@ Manual test checklist:
   regions, scripts/styles and LinguaTap's own UI) and caps ranges at 4000 per page, like the
   Android helper. Text inside other extensions' closed shadow roots or cross-origin iframes is not
   scanned.
+- Single-word lookups stay click-triggered; drag-selecting multiple words opens the phrase card
+  automatically.
 - Re-saving an existing word preserves its original `savedAt` and moves it to the top; the book is
   capped at 2000 entries to stay far below the `storage.local` quota.
 - Entries saved from the bundled sample page have no source URL (it is an extension page, not an
