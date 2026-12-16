@@ -30,11 +30,11 @@ No build step, no dependencies, no framework. Load the folder directly in Chrome
   - **Examples** — up to two bilingual examples with the looked-up word highlighted;
   - loading state, **offline / network error** messages with **Retry**, and an honest
     “No dictionary entry was found” state that still allows saving;
-  - **Add to vocabulary** (and a filled bookmark that opens the vocabulary book once saved).
-  - The looked-up word gets a warm highlight while the card is open; `Esc`, the close button or a
-    click outside closes it.
-  - Press `R` while the card is open to add the word or phrase to the vocabulary book (even while
-    the dictionary request is still loading).
+  - **Add to vocabulary** (bookmark-plus adds the word; a filled bookmark removes it again —
+    clicking blank space, pressing `Esc`, the close button, or moving the pointer away closes the card).
+  - The looked-up word gets a warm highlight while the card is open.
+  - Press `R` while the card is open to add the word or phrase to the vocabulary book, or remove it
+    again when it is already saved (even while the dictionary request is still loading).
 - **Pronunciation** — Youdao's recorded US voice (`dict.youdao.com/dictvoice`) plays through a
   Manifest V3 offscreen document, so page CSP and service-worker sleep cannot get in the way. If
   the recording cannot be fetched or played, the browser's `speechSynthesis` (en-US, 0.93 rate)
@@ -67,7 +67,7 @@ desktop web:
 | Android LinguaTap | Chrome extension |
 | --- | --- |
 | Built-in WebView browser, address bar, search box, tabs, tab switcher, session restore, bookmarks, full screen, zoom, download manager, file chooser, external intents, page error overlay | Left to Chrome (tabs, bookmarks, zoom, downloads, history, full screen all work as usual). |
-| Tap a word / long-press and drag a phrase | Click a word / mouse-drag a phrase (partial words snap to whole words); **Esc** or clicking outside closes the card. |
+| Tap a word / long-press and drag a phrase | Click a word / mouse-drag a phrase (partial words snap to whole words); **Esc**, clicking outside, or moving the pointer away closes the card. |
 | Learn mode button in the browser top bar | Toolbar action popup switch + `ON` badge + action title. |
 | Native `LookupPopup` beside the word | Shadow-DOM word card anchored beside the word on the page itself. |
 | Word painted with absolutely positioned `<div>` overlays | CSS Custom Highlight API for both the looked-up word and saved-word underlines. |
@@ -111,9 +111,10 @@ The test suite only needs Node.js 18+ (uses the built-in `node:test` runner).
 - **Look up a phrase** — drag-select multiple words in a paragraph. A partial-word drag expands
   to whole words and the phrase card opens automatically (no extra button). Sentences and
   selections are clipped to the same limits as the Android app.
-- **Save** — click the bookmark-plus icon in the word card, or press `R` while the card is open. A
-  toast says “Added to vocabulary”, the icon fills, and the word is underlined on pages. Click the
-  filled bookmark to open the vocabulary book.
+- **Save / remove** — click the bookmark-plus icon in the word card, or press `R` while the card is
+  open, to add the word. When it is already in the vocabulary book the icon is a filled bookmark;
+  click it or press `R` again to remove it. Saving shows “Added to vocabulary”, fills the icon and
+  underlines the word on pages; removing shows “Removed from vocabulary” and clears the underline.
 - **Vocabulary book** — search, switch filters, click a card for details, open the source page,
   delete with confirmation, or export the CSV. Downloads land in your browser's download folder as
   `linguatap-vocabulary.csv`.
@@ -209,8 +210,8 @@ The tests use only Node's built-in test runner and cover:
 Manual test checklist:
 
 1. Load unpacked; the sample page opens. Click **serendipity** → card loads, speaks, shows
-   meanings and two examples; click the bookmark icon or press `R` → toast; open the vocabulary book
-   from the popup.
+   meanings and two examples; moving the pointer away closes it. Click the word again, click the
+   bookmark icon or press `R` → toast; click the filled bookmark or press `R` again → removed.
 2. On any article, click words, drag-select from the middle of one word to the middle of
    another (the selection expands to whole words and the card opens automatically), press `Esc` /
    click outside; confirm links, inputs and buttons still work.

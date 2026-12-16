@@ -1526,14 +1526,15 @@
     var actions = el('div', 'lt-actions');
     var saveButton = iconButton(
       'lt-icon-btn' + (state.saved ? ' lt-save-done' : ''),
-      state.saved ? 'Saved in vocabulary' : 'Add to vocabulary',
+      state.saved ? 'Remove from vocabulary' : 'Add to vocabulary',
       state.saved ? 'bookmark' : 'bookmarkAdd'
     );
-    saveButton.disabled = !state.saved && (state.loading || state.saving);
+    saveButton.disabled =
+      state.saving || state.removing || (!state.saved && state.loading);
     saveButton.addEventListener('click', function (event) {
       event.preventDefault();
       event.stopPropagation();
-      if (state.saved) openVocabularyFromLookup();
+      if (state.saved) removeLookup();
       else saveLookup();
     });
     var closeButton = iconButton('lt-icon-btn', 'Close', 'close');
@@ -1671,6 +1672,7 @@
       savedId: savedId,
       saved: !!savedWordIds[savedId],
       saving: false,
+      removing: false,
       pendingSave: false,
       mode: payload.mode === 'phrase' ? 'phrase' : 'word',
       pinned: !!payload.pinned,
@@ -1705,7 +1707,7 @@
 
   function saveLookup() {
     var state = lookupState;
-    if (!state || state.loading || state.saved || state.saving) return;
+    if (!state || state.loading || state.saved || state.saving || state.removing) return;
     var word = (state.displayWord || state.query || '').trim();
     if (!word) return;
     var entry = {
@@ -1740,9 +1742,29 @@
     });
   }
 
-  function openVocabularyFromLookup() {
-    closeLookup();
-    sendRuntimeMessage({ type: 'LINGUATAP_OPEN_VOCABULARY' }, function () {});
+  function removeLookup() {
+    var state = lookupState;
+    if (!state || !state.saved || state.saving || state.removing) return;
+    var id = state.savedId;
+    if (!id) return;
+    state.removing = true;
+    state.pendingSave = false;
+    renderCard();
+    sendRuntimeMessage({ type: 'LINGUATAP_DELETE_ENTRY', id: id }, function (response) {
+      state.removing = false;
+      if (!response || !response.ok) {
+        if (lookupState && lookupState.token === state.token) {
+          renderCard();
+          toast('The word could not be removed.');
+        }
+        return;
+      }
+      if (Array.isArray(response.list)) applyVocabulary(response.list);
+      if (!lookupState || lookupState.token !== state.token) return;
+      lookupState.saved = false;
+      renderCard();
+      toast('Removed from vocabulary');
+    });
   }
 
   function closeLookup() {
@@ -1780,13 +1802,13 @@
   }
 
   function scheduleHideLookup(delay) {
-    if (!lookupState || lookupState.pinned) return;
+    if (!lookupState) return;
     // Never postpone an already scheduled close: roaming across a page must not keep the
     // card alive forever.
     if (hideTimer) return;
     hideTimer = setTimeout(function () {
       hideTimer = 0;
-      if (lookupState && !lookupState.pinned) closeLookup();
+      if (lookupState) closeLookup();
     }, delay == null ? HIDE_DELAY_MS : delay);
   }
 
@@ -2042,10 +2064,10 @@
   function onPointerMove(event) {
     if (!learnMode) return;
     if (eventOnPluginUi(event)) {
-      if (lookupState && lookupState.mode === 'phrase') clearHideTimer();
+      if (lookupState) clearHideTimer();
       return;
     }
-    if (!lookupState || lookupState.mode !== 'phrase') return;
+    if (!lookupState) return;
     if (isPointInLookupTarget(event.clientX, event.clientY, 8)) clearHideTimer();
     else scheduleHideLookup(HIDE_DELAY_MS);
   }
@@ -2165,7 +2187,11 @@
     event.preventDefault();
     event.stopPropagation();
     if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-    if (lookupState.saved || lookupState.saving) return;
+    if (lookupState.saving || lookupState.removing) return;
+    if (lookupState.saved) {
+      removeLookup();
+      return;
+    }
     if (lookupState.loading) {
       lookupState.pendingSave = true;
       return;
@@ -2184,7 +2210,7 @@
     document.addEventListener('pointermove', onPointerMove, { passive: true, capture: true });
     document.addEventListener('keydown', onKeyDown, true);
     document.documentElement.addEventListener('mouseleave', function () {
-      if (lookupState && !lookupState.pinned) scheduleHideLookup(HIDE_DELAY_MS);
+      if (lookupState) scheduleHideLookup(HIDE_DELAY_MS);
     });
     window.addEventListener('blur', onPointerCancel);
     window.addEventListener('scroll', onViewportChange, { passive: true });
