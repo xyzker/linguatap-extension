@@ -1,0 +1,9 @@
+{
+  "name": "linguatap-extension",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chrome extension version of LinguaTap: read the web, click a word, keep it.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

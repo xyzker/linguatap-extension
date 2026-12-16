@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LinguaTap</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="app">
+    <header class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+          <path fill="#fffbf5" d="M30 34h48a10 10 0 0 1 10 10v20a10 10 0 0 1-10 10H56L43 86V74H30a10 10 0 0 1-10-10V44a10 10 0 0 1 10-10Z"/>
+          <path fill="#f2a63b" d="M31 47h46v4H31Zm0 9h36v4H31Zm0 9h42v4H31Z"/>
+        </svg>
+      </div>
+      <div class="brand-copy">
+        <h1>LinguaTap</h1>
+        <p class="tagline">Read the web. Click a word. Keep it.</p>
+      </div>
+    </header>
+
+    <section class="card toggle-card" aria-labelledby="toggle-title">
+      <div class="toggle-copy">
+        <div class="toggle-title" id="toggle-title">
+          Learn mode <span id="status-dot" class="dot" aria-hidden="true"></span>
+        </div>
+        <p id="learn-desc" class="toggle-desc">On: click any English word, or drag to select a phrase.</p>
+      </div>
+      <label class="switch" title="Toggle Learn mode">
+        <input type="checkbox" id="learn-toggle" aria-label="Learn mode">
+        <span class="slider" aria-hidden="true"></span>
+      </label>
+    </section>
+
+    <div class="hint">
+      <strong>Learn mode:</strong> click any English word to see its Chinese meanings, pronunciation
+      and examples. Drag to select a phrase.
+    </div>
+
+    <section class="card vocab-card" aria-labelledby="vocab-title">
+      <div class="vocab-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5Z"/>
+          <path d="M4 19a2 2 0 0 1 2-2h14"/>
+          <path d="M9 8h7M9 12h5"/>
+        </svg>
+      </div>
+      <div class="vocab-copy">
+        <div class="vocab-title" id="vocab-title">Vocabulary book</div>
+        <div class="vocab-sub" id="vocab-count">0 saved</div>
+      </div>
+      <button id="open-vocab" class="btn btn-primary" type="button">Open</button>
+    </section>
+
+    <button id="open-demo" class="demo-link" type="button">
+      <span>Try it on the sample page</span>
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M7 17 17 7M9 7h8v8"/>
+      </svg>
+    </button>
+
+    <p class="foot">
+      Only the word or phrase you look up is sent to the dictionary service. Your vocabulary
+      book stays on this computer.
+    </p>
+  </main>
+  <script src="../shared/text-tools.js"></script>
+  <script src="../shared/vocabulary-data.js"></script>
+  <script src="../shared/settings-store.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

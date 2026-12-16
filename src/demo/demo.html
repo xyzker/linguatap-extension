@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f3d3e">
+  <title>LinguaTap — sample page</title>
+  <link rel="stylesheet" href="../content/highlight.css">
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <div class="page">
+    <header class="top">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+            <path fill="#fffbf5" d="M30 34h48a10 10 0 0 1 10 10v20a10 10 0 0 1-10 10H56L43 86V74H30a10 10 0 0 1-10-10V44a10 10 0 0 1 10-10Z"/>
+            <path fill="#f2a63b" d="M31 47h46v4H31Zm0 9h36v4H31Zm0 9h42v4H31Z"/>
+          </svg>
+        </div>
+        <div>
+          <h1>LinguaTap</h1>
+          <p class="tagline">Read the web. Click a word. Keep it.</p>
+        </div>
+      </div>
+      <a class="vocab-link" href="../vocabulary/vocabulary.html" target="_blank" rel="noopener">
+        Vocabulary book
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M7 17 17 7M9 7h8v8"/>
+        </svg>
+      </a>
+    </header>
+
+    <div class="hint">
+      <strong>Learn mode:</strong> click any English word to see its Chinese meanings, pronunciation
+      and examples. Drag to select a phrase. Turn Learn mode on or off from the LinguaTap button
+      in Chrome's toolbar.
+    </div>
+
+    <h2>Try it on this page</h2>
+    <article class="card">
+      <h3>The luck of reading</h3>
+      <p>
+        There is a particular <span class="accent">serendipity</span> in learning a language through
+        the things you already love. You open an article about music, a recipe, or a football match,
+        and a word you have never seen waits quietly in the middle of a sentence.
+      </p>
+      <p>
+        Curiosity does the rest. You click it, hear it, and read one honest example. The next time
+        the word appears, it feels less like a stranger and more like a small discovery you made
+        yourself.
+      </p>
+      <p>
+        That is the whole trick: keep reading what interests you, and let the unfamiliar words
+        <span class="accent">accumulate</span> into a vocabulary that is truly yours.
+      </p>
+    </article>
+
+    <h2>Places to read</h2>
+    <div class="links">
+      <a class="link" href="https://en.wikipedia.org/wiki/Special:Random" target="_blank" rel="noopener">
+        Wikipedia <span>A random article</span>
+      </a>
+      <a class="link" href="https://www.bbc.co.uk/learningenglish/" target="_blank" rel="noopener">
+        BBC Learning English <span>Short lessons</span>
+      </a>
+      <a class="link" href="https://www.gutenberg.org/" target="_blank" rel="noopener">
+        Project Gutenberg <span>Free books</span>
+      </a>
+      <a class="link" href="https://news.ycombinator.com/" target="_blank" rel="noopener">
+        Hacker News <span>Tech discussion</span>
+      </a>
+    </div>
+
+    <p class="foot">
+      Only the word or phrase you look up is sent to the dictionary service. Your vocabulary book
+      stays in this browser. Click a word above, drag across a phrase, or open any article to begin.
+    </p>
+  </div>
+
+  <script src="../shared/text-tools.js"></script>
+  <script src="../shared/vocabulary-data.js"></script>
+  <script src="../shared/settings-store.js"></script>
+  <script src="../shared/speaker.js"></script>
+  <script src="../content/content.js"></script>
+</body>
+</html>

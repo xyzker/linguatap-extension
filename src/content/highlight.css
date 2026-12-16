@@ -1,0 +1,19 @@
+/*
+ * Styles for the CSS Custom Highlight API ranges painted by the content script.
+ * Manifest-declared content CSS is not subject to a page's CSP, and using the Highlight API
+ * means no page node is ever wrapped, moved or restyled.
+ */
+::highlight(linguatap-saved-words) {
+  text-decoration: underline;
+  text-decoration-color: rgba(224, 154, 47, 0.95);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+
+::highlight(linguatap-lookup) {
+  background-color: rgba(242, 166, 59, 0.30);
+  text-decoration: underline;
+  text-decoration-color: rgba(242, 166, 59, 0.85);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}

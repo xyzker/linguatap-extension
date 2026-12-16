@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vocabulary book — LinguaTap</title>
+  <link rel="stylesheet" href="vocabulary.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="../demo/demo.html" title="Open the LinguaTap sample page">
+        <span class="logo" aria-hidden="true">
+          <svg viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+            <path fill="#fffbf5" d="M30 34h48a10 10 0 0 1 10 10v20a10 10 0 0 1-10 10H56L43 86V74H30a10 10 0 0 1-10-10V44a10 10 0 0 1 10-10Z"/>
+            <path fill="#f2a63b" d="M31 47h46v4H31Zm0 9h36v4H31Zm0 9h42v4H31Z"/>
+          </svg>
+        </span>
+        <span class="brand-copy">
+          <span class="brand-name">LinguaTap</span>
+          <span class="brand-sub">Vocabulary book</span>
+        </span>
+      </a>
+      <div class="top-actions">
+        <span class="saved-count" id="saved-count">0 saved</span>
+        <button class="btn btn-primary" id="export-btn" type="button" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12"/>
+            <path d="m7 10 5 5 5-5"/>
+            <path d="M4 19h16"/>
+          </svg>
+          <span>Export CSV</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main">
+    <div class="toolbar">
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="m20 20-3.5-3.5"/>
+        </svg>
+        <input
+          id="search-input"
+          type="search"
+          placeholder="Search vocabulary"
+          aria-label="Search vocabulary"
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <button id="clear-search" class="clear-btn" type="button" aria-label="Clear search" title="Clear search" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="chips" role="group" aria-label="Filter vocabulary">
+        <button class="chip active" data-kind="ALL" type="button" aria-pressed="true">All</button>
+        <button class="chip" data-kind="WORDS" type="button" aria-pressed="false">Words</button>
+        <button class="chip" data-kind="PHRASES" type="button" aria-pressed="false">Phrases</button>
+      </div>
+    </div>
+
+    <section id="word-list" class="word-list" aria-label="Saved words"></section>
+
+    <section id="empty-state" class="empty-state" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5Z"/>
+        <path d="M4 19a2 2 0 0 1 2-2h14"/>
+        <path d="M9 8h7M9 12h5"/>
+      </svg>
+      <h2 id="empty-title">No saved words yet</h2>
+      <p id="empty-body">Turn on Learn mode, click a word while you browse, and save it here with its sentence.</p>
+    </section>
+  </main>
+
+  <div id="drawer-backdrop" class="drawer-backdrop"></div>
+  <aside id="detail-drawer" class="drawer" aria-hidden="true" aria-label="Word details" tabindex="-1"></aside>
+
+  <div id="confirm-backdrop" class="modal-backdrop" hidden>
+    <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+      <h2 id="confirm-title">Remove word?</h2>
+      <p id="confirm-body">This removes the word and its saved sentence from your vocabulary book.</p>
+      <div class="modal-actions">
+        <button id="confirm-cancel" class="btn btn-outline" type="button">Cancel</button>
+        <button id="confirm-delete" class="btn btn-danger" type="button">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="../shared/text-tools.js"></script>
+  <script src="../shared/vocabulary-data.js"></script>
+  <script src="../shared/settings-store.js"></script>
+  <script src="../shared/speaker.js"></script>
+  <script src="vocabulary.js"></script>
+</body>
+</html>
