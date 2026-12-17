@@ -36,6 +36,9 @@
         "http://*/*",
         "https://*/*"
       ],
+      "exclude_matches": [
+        "https://www.youtube.com/*"
+      ],
       "js": [
         "src/shared/text-tools.js",
         "src/shared/vocabulary-data.js",
