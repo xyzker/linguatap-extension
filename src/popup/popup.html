@@ -34,6 +34,19 @@
       </label>
     </section>
 
+    <section class="card access-card" id="access-card" aria-labelledby="access-title" hidden>
+      <div class="access-copy">
+        <div class="access-title" id="access-title">Dictionary access is off</div>
+        <p class="access-desc" id="access-desc">
+          Chrome is blocking LinguaTap from reaching dict.youdao.com, so lookups cannot load.
+        </p>
+      </div>
+      <div class="access-actions">
+        <button id="grant-access" class="btn btn-primary" type="button">Allow access</button>
+        <button id="open-site-access" class="link-btn" type="button">Site access settings</button>
+      </div>
+    </section>
+
     <div class="hint">
       <strong>Learn mode:</strong> click any English word to see its Chinese meanings, pronunciation
       and examples. Drag to select a phrase.
@@ -69,6 +82,7 @@
   <script src="../shared/text-tools.js"></script>
   <script src="../shared/vocabulary-data.js"></script>
   <script src="../shared/settings-store.js"></script>
+  <script src="../shared/host-access.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

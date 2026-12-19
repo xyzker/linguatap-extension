@@ -1401,16 +1401,19 @@
   }
 
   function appendProblem(body, problem) {
-    var isConnection = problem === 'OFFLINE' || problem === 'NETWORK';
+    var isConnection =
+      problem === 'OFFLINE' || problem === 'NETWORK' || problem === 'PERMISSION';
     var box = el('div', 'lt-problem' + (isConnection ? ' lt-problem-error' : ''));
     var row = el('div', 'lt-problem-row');
     if (isConnection) row.appendChild(iconElement('cloudOff'));
     var message =
-      problem === 'OFFLINE'
-        ? 'You are offline. Connect to look up new words.'
-        : problem === 'NETWORK'
-          ? 'The dictionary could not be reached. Check your connection and try again.'
-          : 'No dictionary entry was found. You can still save this word.';
+      problem === 'PERMISSION'
+        ? 'Dictionary access is off. Open the LinguaTap toolbar popup and click Allow access, or set Site access to On all sites in chrome://extensions.'
+        : problem === 'OFFLINE'
+          ? 'You are offline. Connect to look up new words.'
+          : problem === 'NETWORK'
+            ? 'The dictionary could not be reached. Check your connection and try again.'
+            : 'No dictionary entry was found. You can still save this word.';
     row.appendChild(el('span', null, message));
     box.appendChild(row);
     if (isConnection) {

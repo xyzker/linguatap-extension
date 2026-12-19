@@ -226,6 +226,13 @@ Manual test checklist:
 
 - Youdao's endpoint is unofficial; dictionary results, rate limits and availability are outside
   this project's control.
+- **Site access must be “On all sites”** (Chrome/Edge → `chrome://extensions` → LinguaTap →
+  Details → Site access). If it is set to **On click** (or **On specific sites** without
+  `dict.youdao.com`), Chrome withholds the `https://dict.youdao.com/*` host permission, the
+  service worker/offscreen fetch is treated as a CORS request, and the console shows
+  “No 'Access-Control-Allow-Origin' header is present”. The toolbar badge shows `!` and the
+  popup offers **Allow access** to request the permission back; setting Site access to
+  **On all sites** also fixes it immediately.
 - Content scripts run in the top frame of `http` / `https` pages only. Chrome's own pages
   (`chrome://`, the Web Store), view-source and browser PDF viewers are not ordinary pages and are
   not modified; Word/PDF style in-browser documents may need their own extension APIs.

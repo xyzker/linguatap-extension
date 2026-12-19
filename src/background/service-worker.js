@@ -10,6 +10,7 @@
 importScripts(
   '/src/shared/text-tools.js',
   '/src/shared/youdao.js',
+  '/src/shared/host-access.js',
   '/src/shared/lookup-service.js',
   '/src/shared/vocabulary-data.js',
   '/src/shared/settings-store.js'
@@ -27,6 +28,10 @@ const normalizeEntries = LT.normalizeEntries;
 const MAX_SAVED_ENTRIES = LT.MAX_SAVED_ENTRIES;
 const loadSettings = LT.loadSettings;
 const youdaoVoiceUrl = LT.youdaoVoiceUrl;
+const hasYoudaoHostAccess =
+  typeof LT.hasYoudaoHostAccess === 'function'
+    ? LT.hasYoudaoHostAccess
+    : () => Promise.resolve(true);
 
 const OFFSCREEN_PATH = 'src/offscreen/offscreen.html';
 const lookupRepository = new LT.LookupRepository(new LT.YoudaoDictionary());
@@ -96,6 +101,8 @@ async function performLookup(rawWord) {
   if (word.length > MAX_LOOKUP_CHARS || word.split(/\s+/).length > MAX_LOOKUP_WORDS) {
     return { entry: null, problem: 'NOT_FOUND' };
   }
+  // "Site access: On click" withholds the host permission, so fetch would fail as CORS.
+  if (!(await hasYoudaoHostAccess())) return { entry: null, problem: 'PERMISSION' };
   const outcome = await lookupRepository.lookup(word);
   let problem = outcome.problem || null;
   if (problem && typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -152,6 +159,9 @@ async function playPronunciation(rawText) {
   const text = cleanSpeechText(rawText);
   if (!text) return { ok: false };
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false };
+  // Without the host permission the offscreen fetch is a CORS failure; let speaker.js fall
+  // back to speechSynthesis instead of logging a network error.
+  if (!(await hasYoudaoHostAccess())) return { ok: false, reason: 'PERMISSION' };
   const ready = await ensureOffscreenDocument();
   if (!ready) return { ok: false };
   try {
@@ -235,6 +245,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
 async function updateActionState() {
   let on = true;
+  let access = true;
   try {
     const settings = await loadSettings();
     on = settings.learnMode;
@@ -242,13 +253,23 @@ async function updateActionState() {
     on = true;
   }
   try {
-    await chrome.action.setBadgeText({ text: on ? 'ON' : '' });
-    await chrome.action.setBadgeBackgroundColor({ color: '#0F6D6A' });
+    access = await hasYoudaoHostAccess();
+  } catch (_error) {
+    access = true;
+  }
+  const badge = !on ? '' : access ? 'ON' : '!';
+  try {
+    await chrome.action.setBadgeText({ text: badge });
+    await chrome.action.setBadgeBackgroundColor({ color: access ? '#0F6D6A' : '#B3261E' });
     if (typeof chrome.action.setBadgeTextColor === 'function') {
       await chrome.action.setBadgeTextColor({ color: '#FFFFFF' });
     }
     await chrome.action.setTitle({
-      title: on ? 'LinguaTap — Learn mode on' : 'LinguaTap — Learn mode off'
+      title: !on
+        ? 'LinguaTap — Learn mode off'
+        : access
+          ? 'LinguaTap — Learn mode on'
+          : 'LinguaTap — Dictionary access blocked'
     });
   } catch (_error) {
     // The action API is unavailable only during shutdown.
@@ -279,5 +300,12 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     updateActionState();
   }
 });
+
+if (chrome.permissions && chrome.permissions.onAdded) {
+  chrome.permissions.onAdded.addListener(() => updateActionState());
+}
+if (chrome.permissions && chrome.permissions.onRemoved) {
+  chrome.permissions.onRemoved.addListener(() => updateActionState());
+}
 
 updateActionState();
