@@ -126,6 +126,7 @@
   var host = null;
   var uiRoot = null;
   var cardEl = null;
+  var saveButtonEl = null;
   var toastEl = null;
 
   var hideTimer = 0;
@@ -841,7 +842,7 @@
       var isSaved = !!savedWordIds[lookupState.savedId];
       if (isSaved !== lookupState.saved) {
         lookupState.saved = isSaved;
-        renderCard();
+        syncSaveButton();
       }
     }
   }
@@ -1487,6 +1488,21 @@
     card.style.top = state.position.y + 'px';
   }
 
+  // Updates the bookmark button in place so saving or removing a word never rebuilds (and
+  // visibly refreshes) the whole card.
+  function syncSaveButton() {
+    var state = lookupState;
+    if (!state || !saveButtonEl) return;
+    var saved = !!state.saved;
+    saveButtonEl.disabled = !!(state.saving || state.removing || (!saved && state.loading));
+    saveButtonEl.className = 'lt-icon-btn' + (saved ? ' lt-save-done' : '');
+    var label = saved ? 'Remove from vocabulary' : 'Add to vocabulary';
+    saveButtonEl.title = label;
+    saveButtonEl.setAttribute('aria-label', label);
+    saveButtonEl.innerHTML = '';
+    saveButtonEl.appendChild(iconElement(saved ? 'bookmark' : 'bookmarkAdd'));
+  }
+
   function renderCard() {
     if (!lookupState) return;
     ensureHost();
@@ -1496,6 +1512,7 @@
       if (oldBody) previousScroll = oldBody.scrollTop;
       if (cardEl.parentNode) cardEl.parentNode.removeChild(cardEl);
       cardEl = null;
+      saveButtonEl = null;
     }
 
     var state = lookupState;
@@ -1537,9 +1554,10 @@
     saveButton.addEventListener('click', function (event) {
       event.preventDefault();
       event.stopPropagation();
-      if (state.saved) removeLookup();
+      if (lookupState && lookupState.saved) removeLookup();
       else saveLookup();
     });
+    saveButtonEl = saveButton;
     var closeButton = iconButton('lt-icon-btn', 'Close', 'close');
     closeButton.addEventListener('click', function (event) {
       event.preventDefault();
@@ -1723,6 +1741,7 @@
       sourceTitle: state.sourceTitle || null
     };
     state.saving = true;
+    syncSaveButton();
     sendRuntimeMessage({ type: 'LINGUATAP_SAVE_ENTRY', entry: entry }, function (response) {
       if (!lookupState || lookupState.token !== state.token) {
         state.saving = false;
@@ -1730,7 +1749,7 @@
       }
       lookupState.saving = false;
       if (!response || !response.ok || !response.entry) {
-        renderCard();
+        syncSaveButton();
         toast('The word could not be saved.');
         return;
       }
@@ -1739,7 +1758,7 @@
         lookupState.displayWord = response.entry.word;
         lookupState.savedId = response.entry.id;
         lookupState.saved = true;
-        renderCard();
+        syncSaveButton();
       }
       toast('Added to vocabulary');
     });
@@ -1752,12 +1771,12 @@
     if (!id) return;
     state.removing = true;
     state.pendingSave = false;
-    renderCard();
+    syncSaveButton();
     sendRuntimeMessage({ type: 'LINGUATAP_DELETE_ENTRY', id: id }, function (response) {
       state.removing = false;
       if (!response || !response.ok) {
         if (lookupState && lookupState.token === state.token) {
-          renderCard();
+          syncSaveButton();
           toast('The word could not be removed.');
         }
         return;
@@ -1765,7 +1784,7 @@
       if (Array.isArray(response.list)) applyVocabulary(response.list);
       if (!lookupState || lookupState.token !== state.token) return;
       lookupState.saved = false;
-      renderCard();
+      syncSaveButton();
       toast('Removed from vocabulary');
     });
   }
@@ -1786,6 +1805,7 @@
     clearLookupHighlight();
     if (cardEl && cardEl.parentNode) cardEl.parentNode.removeChild(cardEl);
     cardEl = null;
+    saveButtonEl = null;
   }
 
   // ---- Phrase selection lookup --------------------------------------------
