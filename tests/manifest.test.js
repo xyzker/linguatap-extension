@@ -48,10 +48,10 @@ test('content scripts load shared helpers before the page helper', () => {
   assert.ok(manifest.content_scripts[0].matches.includes('https://*/*'));
 });
 
-test('content scripts are excluded from YouTube', () => {
-  assert.ok(
-    manifest.content_scripts[0].exclude_matches.includes('https://www.youtube.com/*')
-  );
+test('content scripts are not excluded from YouTube', () => {
+  const script = manifest.content_scripts[0];
+  assert.equal(script.exclude_matches, undefined);
+  assert.ok(script.matches.includes('https://*/*'));
 });
 
 test('every script and stylesheet referenced by extension pages exists', () => {

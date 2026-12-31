@@ -751,6 +751,7 @@
         if (parent.closest && parent.closest('[data-linguatap-ui]')) {
           return NodeFilter.FILTER_REJECT;
         }
+        if (isYoutubeLanguageReactorUi(parent)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       }
     });
@@ -1083,7 +1084,26 @@
     );
   }
 
+  /*
+   * YouTube Language Reactor renders its own subtitle overlay, transcript
+   * sidebar and dictionary card with `ytlr-*` classes in the page. Those
+   * widgets already handle word clicks, phrase selections and saved-word
+   * marks, so LinguaTap stays out of them while continuing to work on the rest
+   * of YouTube (comments, description, titles and other page text).
+   */
+  var YTLR_UI_SELECTOR =
+    '.ytlr-overlay,.ytlr-sidebar,.ytlr-tooltip,' +
+    '.ytlr-sub-en,.ytlr-sub-cn,.ytlr-cue-en,.ytlr-cue-cn,.ytlr-word';
+
+  function isYoutubeLanguageReactorUi(node) {
+    if (!node) return false;
+    var element = node.nodeType === 3 ? node.parentElement : node;
+    if (!element || !element.closest) return false;
+    return !!element.closest(YTLR_UI_SELECTOR);
+  }
+
   function isPageChrome(element) {
+    if (isYoutubeLanguageReactorUi(element)) return true;
     if (!element || !element.closest) return false;
     return !!element.closest(
       'a,button,input,textarea,select,option,label,summary,' +
@@ -1985,6 +2005,7 @@
         ? selection.anchorNode.parentElement
         : selection.anchorNode;
     if (isEditable(anchorEl) || isPageChrome(anchorEl)) return null;
+    if (isYoutubeLanguageReactorUi(selection.focusNode)) return null;
 
     // Partial-word drags become whole-word selections (visual selection included).
     if (snapRangeToWords(range)) {
@@ -2099,6 +2120,13 @@
 
   function onPointerDown(event) {
     if (eventOnPluginUi(event)) return;
+    if (isYoutubeLanguageReactorUi(event.target)) {
+      // Interacting with Language Reactor's subtitles dismisses our card and
+      // never becomes a LinguaTap pointer press or selection lookup.
+      cancelSelectionTimer();
+      if (lookupState) closeLookup();
+      return;
+    }
     if (event.button !== undefined && event.button !== 0) return;
     pointerDown = true;
     pointerStart = { x: event.clientX, y: event.clientY };
