@@ -85,10 +85,15 @@
     if (sourceUrl && !tools.isHttpUrl(sourceUrl)) sourceUrl = null;
     var savedAt =
       Number.isFinite(raw.savedAt) && raw.savedAt > 0 ? Math.floor(raw.savedAt) : 0;
+    var requestedLanguage = raw.language === 'ja' || raw.language === 'en' ? raw.language : null;
+    var id = tools.vocabularyId(word, requestedLanguage);
+    var language = id.indexOf('ja:') === 0 ? 'ja' : 'en';
 
     return {
-      id: tools.vocabularyId(word),
+      id: id,
       word: word,
+      language: language,
+      lemma: nullableString(raw.lemma, 200),
       ipa: nullableString(raw.ipa, 120),
       meanings: meanings,
       examples: examples,
@@ -140,6 +145,7 @@
     if (!needle) return true;
     var fields = [
       entry.word,
+      entry.lemma,
       entry.ipa,
       meaningSummary(entry),
       entry.translation,

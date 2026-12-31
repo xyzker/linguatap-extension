@@ -3,10 +3,11 @@
 A Manifest V3 Chrome extension version of the Android app **LinguaTap**.
 Read the web. Click a word. Keep it.
 
-It turns any ordinary web page into a place to learn English vocabulary: click an English word to
-see its IPA, hear its US pronunciation, read Chinese meanings and bilingual examples, and save
-the word (or a selected phrase) with the sentence it came from. Saved words are underlined on every
-page and kept in a local vocabulary book with search, filters, detail view and CSV export.
+It turns any ordinary web page into a place to learn English or Japanese vocabulary: click a word
+to see its IPA (English) or kana reading with romaji (Japanese), hear it pronounced, read Chinese meanings and
+bilingual examples, and save the word (or a selected phrase) with the sentence it came from. Saved
+words are underlined on every page and kept in a local vocabulary book with search, filters, detail
+view and CSV export.
 
 No build step, no dependencies, no framework. Load the folder directly in Chrome or Edge.
 
@@ -14,6 +15,19 @@ No build step, no dependencies, no framework. Load the folder directly in Chrome
 
 ## Features
 
+- **English and Japanese** — the popup's **Lookup language** switch offers **Auto**, **English**
+  and **日本語**. Auto detects Japanese from kana, from the surrounding text or from a `lang="ja"`
+  attribute, and treats Latin words as English; choose **日本語** to force Japanese for kanji-only
+  pages and **English** to force English. Changes apply immediately without a page reload.
+- **Japanese lookups** — words are cut with `Intl.Segmenter('ja')` and conjugated kana tails are
+  re-joined (食べました is one word), then de-inflected to the dictionary form (食べました → 食べる)
+  so the card shows the base form (`Base form: 食べる`), the kana reading and romaji (たべる · taberu), part of speech,
+  Simplified Chinese meanings and Japanese-Chinese example sentences. Particles and
+  polite/auxiliary forms (は, を, です, しました…) come from a built-in grammar glossary so they are
+  not mistaken for dictionary homographs (は → 刃). Lookup order: grammar glossary → Youdao 日汉
+  dictionary (`jc`) → Youdao suggest headwords (行く, 寝る, 座る…) and de-inflected candidates →
+  Google `ja→zh-CN` → MyMemory. Japanese phrases (2+ words) use Google/MyMemory translation plus a
+  dictionary entry when Youdao has one.
 - **Learn mode** — a global switch in the toolbar popup (on by default) with an `ON` badge.
   With it on, clicking ordinary page text looks the word up. Links, buttons,
   inputs, textareas, selects, labels and `contenteditable` regions keep their normal behavior, and
@@ -24,7 +38,8 @@ No build step, no dependencies, no framework. Load the folder directly in Chrome
   opens automatically as one entry, without a separate **Look up** click, and closes when the
   pointer moves away. Single words stay click-triggered.
 - **Word card** — anchored beside the word in a shadow-root overlay, with:
-  - word, IPA and a US pronunciation pill (`Listen` when there is no IPA);
+  - word, IPA (or Japanese kana reading with romaji) and a pronunciation pill (`Listen` when there is no
+    IPA/reading), plus the base form for inflected Japanese words;
   - meanings grouped by part of speech (Simplified Chinese, via Youdao);
   - **From this page** — the sentence around the word, with its own speaker;
   - **Examples** — up to two bilingual examples with the looked-up word highlighted;
@@ -35,26 +50,30 @@ No build step, no dependencies, no framework. Load the folder directly in Chrome
   - The looked-up word gets a warm highlight while the card is open.
   - Press `R` while the card is open to add the word or phrase to the vocabulary book, or remove it
     again when it is already saved (even while the dictionary request is still loading).
-- **Pronunciation** — Youdao's recorded US voice (`dict.youdao.com/dictvoice`) plays through a
-  Manifest V3 offscreen document, so page CSP and service-worker sleep cannot get in the way. If
-  the recording cannot be fetched or played, the browser's `speechSynthesis` (en-US, 0.93 rate)
-  takes over automatically. The word is spoken as soon as the card opens, matching LinguaTap.
-- **Saved-word underlines** — every word and phrase in the vocabulary book is underlined on every
-  page using the **CSS Custom Highlight API**, so no page node is wrapped, moved or restyled.
+- **Pronunciation** — Youdao's recorded voice (`dict.youdao.com/dictvoice`: US English, or the
+  Japanese voice with `le=jap`, using the kana reading) plays through a Manifest V3 offscreen
+  document, so page CSP and service-worker sleep cannot get in the way. If the recording cannot be
+  fetched or played, the browser's `speechSynthesis` (en-US / ja-JP, 0.93 rate) takes over
+  automatically. The word is spoken as soon as the card opens, matching LinguaTap.
+- **Saved-word underlines** — every English or Japanese word and phrase in the vocabulary book
+  is underlined on every page using the **CSS Custom Highlight API**, so no page node is wrapped,
+  moved or restyled. Japanese words are matched on segmenter word boundaries, and saved Japanese
+  phrases get one continuous underline across their words.
 - **Vocabulary book** — a full extension page, opened from the popup, the saved bookmark in the
   word card, or the sample page:
   - search across word, IPA, meanings, examples, sentence, source title and URL;
   - filter **All / Words / Phrases**;
-  - PC-friendly detail drawer with IPA/pronunciation, meanings, the saved page sentence, examples,
+  - PC-friendly detail drawer with IPA/pronunciation (Japanese kana and romaji), meanings, the saved page sentence, examples,
     **Open source page** and **Delete** with confirmation;
   - **Export CSV** with a UTF-8 BOM, Excel-friendly quoting and the same columns as the Android app;
   - empty states and live updates across tabs.
 - **Sample page** — mirrors LinguaTap's bundled home page (“The luck of reading”). It opens once
   when the extension is installed and can be reopened from the popup, so the first lookup takes one
   click. Its scripts are loaded directly so it works without special permissions.
-- **Privacy** — only the word or phrase you look up (plus the page dictionary request itself) is
-  sent to `dict.youdao.com`. The vocabulary book, settings and dictionary cache stay on this
-  computer (`chrome.storage.local` + in-memory cache). No analytics, accounts, sync or other hosts.
+- **Privacy** — the word or phrase you look up is sent to `dict.youdao.com`; if Youdao has no
+  entry, it may also be sent to `translate.googleapis.com` and `api.mymemory.translated.net` for
+  a machine translation. The vocabulary book, settings and in-memory dictionary cache stay on
+  this computer (`chrome.storage.local` + memory). No analytics, accounts, sync or other hosts.
 
 ---
 
@@ -82,6 +101,9 @@ desktop web:
 Kept faithfully: Youdao JSON parsing (parts of speech, meanings, IPA, examples, web-translation
 fallback), sentence extraction around the word or selection, text cleaning limits, vocabulary
 matching and filtering rules, CSV format, error wording, and the light/dark teal-and-cream look.
+Japanese mode reuses the same card, save flow and vocabulary book; its tokenizer, de-inflection,
+grammar glossary and 日汉/Google lookup order are ported from the sibling
+`youtube-language-reactor` project.
 
 ---
 
@@ -129,7 +151,8 @@ The test suite only needs Node.js 18+ (uses the built-in `node:test` runner).
 | --- | --- |
 | `storage` | Settings (`linguatap_settings`) and the vocabulary book (`linguatap_vocabulary`) in `chrome.storage.local`. |
 | `offscreen` | A hidden extension document that plays Youdao's pronunciation audio without page CSP or service-worker lifecycle problems. |
-| `host_permissions: https://dict.youdao.com/*` | The only network host: dictionary JSON (`/jsonapi`) and recorded US voice (`/dictvoice`). |
+| `host_permissions: https://dict.youdao.com/*` | Dictionary JSON (`/jsonapi`, `/suggest`) and recorded voices (`/dictvoice` for English and Japanese). |
+| `host_permissions: https://translate.googleapis.com/*`, `https://api.mymemory.translated.net/*` | Fallback machine translation when the Youdao dictionary has no entry (especially Japanese words and phrases). They are only queried after Youdao fails to provide meanings. |
 | `content_scripts` on `http://*/*` and `https://*/*` | Injects the Learn mode click/selection helper, the word card and saved-word underlines into ordinary web pages. Chrome shows the usual “read and change your data on websites” warning for this. |
 
 - The vocabulary book is stored locally under `linguatap_vocabulary`; settings under
@@ -149,9 +172,11 @@ manifest.json                         Manifest V3 configuration
 icons/                                Toolbar / extension icons (16, 32, 48, 128 px)
 src/
   shared/                             UMD modules shared by the worker, content script and pages
+    ja-lang.js                        Japanese segmentation, de-inflection and grammar glossary
     text-tools.js                     Lookup/sentence cleaning, id, URL helpers
-    youdao.js                         Youdao URLs, MP3 sniffing, JSON parser, limited body reader
-    lookup-service.js                 YoudaoDictionary (LRU cache + fetch) and LookupRepository
+    youdao.js                         Youdao URLs (English + Japanese), MP3 sniffing, JSON parsers, limited body reader
+    ja-dictionary.js                  JapaneseDictionary (glossary → 日汉 jc → suggest → Google/MyMemory)
+    lookup-service.js                 YoudaoDictionary (LRU cache + fetch), JapaneseDictionary and LookupRepository
     vocabulary-data.js                Entry validation, search/filter, CSV export, date formatting
     settings-store.js                 Storage keys, defaults, load/save settings
     speaker.js                        Background-audio-first speakText + speechSynthesis fallback
@@ -175,18 +200,22 @@ package.json                          `npm test`
 
 ### How a lookup flows
 
-1. `content.js` (isolated world) resolves the clicked word or selected phrase (expanded to
-   whole words) with `caretAt` / `wordAt` and extracts the surrounding sentence with `sentenceAround`.
-2. It sends `{type: 'LINGUATAP_LOOKUP', word}` to `service-worker.js`.
-3. The service worker checks its in-memory LRU cache, otherwise fetches `dict.youdao.com/jsonapi`,
-   caps the response at 512 KiB, parses it with `parseYoudaoEntry` and maps the answer to
-   `{entry}` / `NOT_FOUND` / `NETWORK` (or `OFFLINE` when `navigator.onLine` is false).
+1. `content.js` (isolated world) detects the language (forced setting or auto: kana/Latin/lang
+   attribute), resolves the clicked word or selected phrase (expanded to whole words) with
+   `caretAt` + `wordAt` for English or `JA.segmentSpans` + `jaWordAt` for Japanese, and extracts
+   the surrounding sentence (`。！？` stop Japanese sentences).
+2. It sends `{type: 'LINGUATAP_LOOKUP', word, lang}` to `service-worker.js`.
+3. The service worker validates the text for that language and calls `LookupRepository.lookup`.
+   English uses the Youdao `ec` fetch/parse path; Japanese uses `JapaneseDictionary` (glossary →
+   日汉 `jc` → suggest/de-inflected candidates → Google/MyMemory). Responses are capped at
+   512 KiB and mapped to `{entry}` / `NOT_FOUND` / `NETWORK` (or `OFFLINE` when offline).
 4. While that happens, the content script shows the loading card and starts pronunciation
-   (`LINGUATAP_SPEAK` → offscreen Youdao voice → fallback `speechSynthesis`).
-5. Saving sends the card fields as `LINGUATAP_SAVE_ENTRY`. The service worker validates them with
-   `normalizeEntry`, preserves the original `savedAt` when re-saving, prepends the entry, and writes
-   `linguatap_vocabulary`. `chrome.storage.onChanged` updates underlines and any open vocabulary
-   pages in other tabs.
+   (`LINGUATAP_SPEAK` with `lang` → offscreen Youdao voice → fallback `speechSynthesis` en-US or
+   ja-JP).
+5. Saving sends the card fields (including `language`, `lemma` and the reading as `ipa`) as
+   `LINGUATAP_SAVE_ENTRY`. The service worker validates them with `normalizeEntry`, preserves the
+   original `savedAt` when re-saving, prepends the entry, and writes `linguatap_vocabulary`.
+   `chrome.storage.onChanged` updates underlines and any open vocabulary pages in other tabs.
 
 ---
 
@@ -199,10 +228,15 @@ npm test
 
 The tests use only Node's built-in test runner and cover:
 
-- Youdao URL construction, response parsing (word/phrase/web-translation fallbacks, IPA, examples,
-  meaning splitting, HTML entities), MP3 detection and body-size cap;
-- lookup repository result mapping, Youdao fetch/cache/error behaviour;
-- text cleaning, vocabulary ids, host/URL helpers, sentence field sanitising;
+- Youdao URL construction (English and Japanese), response parsing (word/phrase/web-translation
+  fallbacks, IPA, Japanese reading/meanings/examples, split `<b>` highlights, swapped example
+  columns, HTML entities), MP3 detection and body-size cap;
+- Japanese segmentation, conjugation re-joining, de-inflection, boundary snapping and glossary;
+- Japanese dictionary pipeline (glossary, 日汉, de-inflected candidates, suggest, Google/MyMemory,
+  phrase translation, offline errors, caching);
+- lookup repository result mapping (English + Japanese routing), Youdao fetch/cache/error behaviour;
+- text cleaning, vocabulary ids/phrases (English + Japanese), host/URL helpers, sentence field
+  sanitising;
 - saved-entry validation, meaning summaries, search/filter, CSV quoting/BOM/columns;
 - settings defaults and storage round-trip (with a fake `chrome.storage.local`);
 - manifest permissions/file references and extension-page script references.
@@ -212,6 +246,10 @@ Manual test checklist:
 1. Load unpacked; the sample page opens. Click **serendipity** → card loads, speaks, shows
    meanings and two examples; moving the pointer away closes it. Click the word again, click the
    bookmark icon or press `R` → toast; click the filled bookmark or press `R` again → removed.
+1b. On the sample page's Japanese section, click **食べました** (or any inflected word) → card
+   shows the kana reading and romaji (たべる · taberu), `Base form: 食べる`, Chinese meanings and Japanese-Chinese examples;
+   pressing `R` saves it and underlines Japanese words on pages. Switch **Lookup language** to
+   日本語 in the popup to force Japanese on a kanji-only page, and back to Auto.
 2. On any article, click words, drag-select from the middle of one word to the middle of
    another (the selection expands to whole words and the card opens automatically), press `Esc` /
    click outside; confirm links, inputs and buttons still work.
@@ -241,9 +279,18 @@ Manual test checklist:
   Android helper. Text inside other extensions' closed shadow roots or cross-origin iframes is not
   scanned.
 - Single-word lookups stay click-triggered; drag-selecting multiple words opens the phrase card
-  automatically.
+  automatically (Japanese phrases are counted with the segmenter because they have no spaces).
+- In Japanese **Auto** mode a kanji-only word uses the surrounding kana or the nearest `lang="ja"`
+  attribute to recognise Japanese; on an unmarked page that contains only kanji, pick **日本語**
+  in the popup. Japanese word boundaries depend on the browser's `Intl.Segmenter` (available in
+  the required Chrome 116+).
+- Youdao's Japanese `jc` dictionary has gaps; the suggest index and Google/MyMemory fallbacks
+  fill most of them, but machine translations are marked `释义` and can be less precise than a
+  dictionary entry. Youdao occasionally returns example sentence/translation columns swapped; the
+  parser detects kana on the wrong side and puts them back in order.
 - Re-saving an existing word preserves its original `savedAt` and moves it to the top; the book is
-  capped at 2000 entries to stay far below the `storage.local` quota.
+  capped at 2000 entries to stay far below the `storage.local` quota. English ids use `en:` and
+  Japanese ids use `ja:`, so the same spelling in both languages stays separate.
 - Entries saved from the bundled sample page have no source URL (it is an extension page, not an
   `http(s)` page), so their detail view omits **Open source page**.
 - Chrome extensions please refresh tabs that were open before the extension was installed or

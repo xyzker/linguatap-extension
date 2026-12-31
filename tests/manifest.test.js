@@ -16,7 +16,11 @@ test('manifest is Manifest V3 with minimal permissions', () => {
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, 'LinguaTap');
   assert.deepEqual([...manifest.permissions].sort(), ['offscreen', 'storage']);
-  assert.deepEqual(manifest.host_permissions, ['https://dict.youdao.com/*']);
+  assert.deepEqual(manifest.host_permissions, [
+    'https://dict.youdao.com/*',
+    'https://translate.googleapis.com/*',
+    'https://api.mymemory.translated.net/*'
+  ]);
   assert.equal(manifest.background.service_worker, 'src/background/service-worker.js');
   assert.equal(manifest.action.default_popup, 'src/popup/popup.html');
 });
@@ -39,6 +43,8 @@ test('every file referenced by the manifest exists', () => {
 test('content scripts load shared helpers before the page helper', () => {
   const scripts = manifest.content_scripts[0].js;
   const order = (name) => scripts.indexOf(name);
+  assert.ok(order('src/shared/ja-lang.js') >= 0);
+  assert.ok(order('src/shared/ja-lang.js') < order('src/shared/text-tools.js'));
   assert.ok(order('src/shared/text-tools.js') >= 0);
   assert.ok(order('src/shared/text-tools.js') < order('src/shared/vocabulary-data.js'));
   assert.ok(order('src/shared/text-tools.js') < order('src/shared/speaker.js'));
@@ -63,6 +69,13 @@ test('every script and stylesheet referenced by extension pages exists', () => {
   ];
   for (const page of pages) {
     const html = fs.readFileSync(path.join(root, page), 'utf8');
+    if (html.includes('shared/text-tools.js')) {
+      assert.ok(
+        html.indexOf('shared/ja-lang.js') >= 0 &&
+          html.indexOf('shared/ja-lang.js') < html.indexOf('shared/text-tools.js'),
+        `${page} must load ja-lang.js before text-tools.js`
+      );
+    }
     const refs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
       .map((match) => match[1])
       .filter((ref) => !/^(https?:|#|data:)/.test(ref));

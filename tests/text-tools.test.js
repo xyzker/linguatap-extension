@@ -21,8 +21,15 @@ test('speech text is one line and capped at 300 characters', () => {
 test('vocabulary id ignores case and spacing', () => {
   assert.equal(tools.vocabularyId('  Give   Up '), 'en:give up');
   assert.equal(tools.vocabularyId('SERENDIPITY'), 'en:serendipity');
+  assert.equal(tools.vocabularyId('食べました'), 'ja:食べました');
+  assert.equal(tools.vocabularyId('学校', 'ja'), 'ja:学校');
+  assert.equal(tools.vocabularyId('Give Up', 'en'), 'en:give up');
   assert.equal(tools.isPhrase('give up'), true);
   assert.equal(tools.isPhrase('word'), false);
+  assert.equal(tools.isPhrase('食べました'), false);
+  assert.equal(tools.isPhrase('本を読む'), true);
+  assert.equal(tools.isJapaneseText('食べる'), true);
+  assert.equal(tools.isJapaneseText('word'), false);
 });
 
 test('partial selections expand to whole words', () => {

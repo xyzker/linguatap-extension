@@ -2,6 +2,8 @@
   'use strict';
 
   var LT = globalThis.LinguaTap || {};
+  var JA = LT.JA || {};
+  var jaKanaToRomaji = typeof JA.kanaToRomaji === 'function' ? JA.kanaToRomaji : null;
   var VocabularyKind = LT.VocabularyKind || { ALL: 'ALL', WORDS: 'WORDS', PHRASES: 'PHRASES' };
   var normalizeEntries =
     typeof LT.normalizeEntries === 'function'
@@ -174,11 +176,17 @@
     }
   }
 
-  function pronounce(text) {
+  function pronounce(text, language) {
     if (!text) return;
-    Promise.resolve(speakText(text)).then(function (ok) {
+    var options = language ? { language: language } : undefined;
+    Promise.resolve(speakText(text, options)).then(function (ok) {
       if (!ok) showToast('Text-to-speech is not available in this browser.');
     });
+  }
+
+  function entryRomaji(entry) {
+    if (!entry || entry.language !== 'ja' || !entry.ipa || !jaKanaToRomaji) return '';
+    return jaKanaToRomaji(entry.ipa);
   }
 
   function entryById(id) {
@@ -208,7 +216,14 @@
     if (isPhrase(entry.word)) line.appendChild(el('span', 'badge-phrase', 'phrase'));
     main.appendChild(line);
 
-    if (entry.ipa) main.appendChild(el('div', 'word-ipa', entry.ipa));
+    if (entry.ipa) {
+      var ipaLine = el('div', 'word-ipa');
+      ipaLine.appendChild(el('span', null, entry.ipa));
+      var romaji = entryRomaji(entry);
+      if (romaji) ipaLine.appendChild(el('span', 'word-romaji', ' · ' + romaji));
+      main.appendChild(ipaLine);
+    }
+    if (entry.lemma) main.appendChild(el('div', 'word-lemma', 'Base form: ' + entry.lemma));
     var summary = meaningSummary(entry).replace(/\n/g, ' · ');
     if (summary) main.appendChild(el('div', 'word-meaning', summary));
 
@@ -223,7 +238,8 @@
     var speakButton = iconButton('icon-btn', 'Pronounce ' + entry.word, 'volume');
     speakButton.addEventListener('click', function (event) {
       event.stopPropagation();
-      pronounce(entry.word);
+      var spoken = entry.language === 'ja' && entry.ipa ? entry.ipa : entry.word;
+      pronounce(spoken, entry.language);
     });
     card.appendChild(speakButton);
 
@@ -294,11 +310,11 @@
     return card;
   }
 
-  function buildExampleCard(example) {
+  function buildExampleCard(example, language) {
     var card = el('div', 'detail-soft-card detail-example-card');
     var speakButton = iconButton('icon-btn', 'Read this example aloud', 'volume');
     speakButton.addEventListener('click', function () {
-      pronounce(example.english);
+      pronounce(example.english, language);
     });
     card.appendChild(speakButton);
     var content = el('div', 'detail-soft-content');
@@ -321,19 +337,23 @@
     );
     if (isPhrase(entry.word)) wordRow.appendChild(el('span', 'badge-phrase', 'phrase'));
     wordBlock.appendChild(wordRow);
+    if (entry.lemma) wordBlock.appendChild(el('div', 'detail-lemma', 'Base form: ' + entry.lemma));
 
     var pronounceBtn = el('button', 'detail-pron');
     pronounceBtn.type = 'button';
     pronounceBtn.title = 'Pronounce';
     pronounceBtn.appendChild(icon('volume'));
     if (entry.ipa) {
-      pronounceBtn.appendChild(el('span', 'accent-label', 'US'));
+      pronounceBtn.appendChild(el('span', 'accent-label', entry.language === 'ja' ? '日' : 'US'));
       pronounceBtn.appendChild(el('span', null, entry.ipa));
+      var romaji = entryRomaji(entry);
+      if (romaji) pronounceBtn.appendChild(el('span', 'pron-romaji', ' · ' + romaji));
     } else {
       pronounceBtn.appendChild(el('span', null, 'Listen'));
     }
     pronounceBtn.addEventListener('click', function () {
-      pronounce(entry.word);
+      var spoken = entry.language === 'ja' && entry.ipa ? entry.ipa : entry.word;
+      pronounce(spoken, entry.language);
     });
     wordBlock.appendChild(pronounceBtn);
     head.appendChild(wordBlock);
@@ -415,7 +435,7 @@
           entry.sentence,
           entry.sentenceTranslation || null,
           function () {
-            pronounce(entry.sentence);
+            pronounce(entry.sentence, entry.language);
           }
         )
       );
@@ -426,7 +446,7 @@
       var examples = el('div', 'detail-section');
       examples.appendChild(el('div', 'detail-label', 'Examples'));
       entry.examples.forEach(function (example) {
-        if (example) examples.appendChild(buildExampleCard(example));
+        if (example) examples.appendChild(buildExampleCard(example, entry.language));
       });
       detailDrawer.appendChild(examples);
     }

@@ -10,7 +10,13 @@
     typeof LT.normalizeSettings === 'function'
       ? LT.normalizeSettings
       : function (raw) {
-          return { learnMode: !raw || raw.learnMode !== false };
+          return {
+            learnMode: !raw || raw.learnMode !== false,
+            lookupLanguage:
+              raw && (raw.lookupLanguage === 'en' || raw.lookupLanguage === 'ja')
+                ? raw.lookupLanguage
+                : 'auto'
+          };
         };
   var normalizeEntries =
     typeof LT.normalizeEntries === 'function'
@@ -23,6 +29,8 @@
 
   var toggle = document.getElementById('learn-toggle');
   var desc = document.getElementById('learn-desc');
+  var languageSelect = document.getElementById('lookup-language');
+  var languageDesc = document.getElementById('language-desc');
   var dot = document.getElementById('status-dot');
   var countEl = document.getElementById('vocab-count');
   var openVocab = document.getElementById('open-vocab');
@@ -44,13 +52,24 @@
   var accessBusy = false;
   var accessNote = '';
 
+  var LANGUAGE_DESCRIPTIONS = {
+    auto: 'Auto: English or 日本語 detected from what you click.',
+    en: 'English words and phrases.',
+    ja: '日本語 (Japanese) words and phrases.'
+  };
+
   function render() {
     var on = settings.learnMode;
     toggle.checked = on;
     dot.classList.toggle('on', on);
     desc.textContent = on
-      ? 'On: click any English word, or drag to select a phrase.'
+      ? 'On: click any word, or drag to select a phrase.'
       : 'Off: pages work normally.';
+    if (languageSelect) languageSelect.value = settings.lookupLanguage;
+    if (languageDesc) {
+      languageDesc.textContent =
+        LANGUAGE_DESCRIPTIONS[settings.lookupLanguage] || LANGUAGE_DESCRIPTIONS.auto;
+    }
     countEl.textContent = entries.length + ' saved';
   }
 
@@ -102,20 +121,41 @@
   }
 
   toggle.addEventListener('change', function () {
-    settings = { learnMode: toggle.checked };
+    settings = normalizeSettings(
+      Object.assign({}, settings, { learnMode: toggle.checked })
+    );
     render();
     if (typeof saveSettings === 'function') {
       saveSettings({ learnMode: toggle.checked }).catch(function () {
         // If storage refused the write, put the switch back to what is stored.
         if (typeof loadSettings === 'function') {
           loadSettings().then(function (stored) {
-            settings = stored;
+            settings = normalizeSettings(stored);
             render();
           });
         }
       });
     }
   });
+
+  if (languageSelect) {
+    languageSelect.addEventListener('change', function () {
+      settings = normalizeSettings(
+        Object.assign({}, settings, { lookupLanguage: languageSelect.value })
+      );
+      render();
+      if (typeof saveSettings === 'function') {
+        saveSettings({ lookupLanguage: languageSelect.value }).catch(function () {
+          if (typeof loadSettings === 'function') {
+            loadSettings().then(function (stored) {
+              settings = normalizeSettings(stored);
+              render();
+            });
+          }
+        });
+      }
+    });
+  }
 
   openVocab.addEventListener('click', function () {
     openExtensionPage('src/vocabulary/vocabulary.html');
@@ -215,7 +255,7 @@
     loadVocabulary(),
     refreshHostAccess()
   ]).then(function (results) {
-    settings = results[0] || normalizeSettings();
+    settings = normalizeSettings(results[0]);
     entries = results[1] || [];
     render();
   });

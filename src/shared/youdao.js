@@ -21,8 +21,14 @@
 
   var YOUDAO_WORD_API = 'https://dict.youdao.com/jsonapi';
   var YOUDAO_VOICE_API = 'https://dict.youdao.com/dictvoice';
+  var YOUDAO_SUGGEST_API = 'https://dict.youdao.com/suggest';
   var YOUDAO_DICTS =
     '{"count":99,"dicts":[["ec","expand_ec","blng_sents_part","simple","web_trans"]]}';
+  var YOUDAO_JA_DICTS =
+    '{"count":12,"dicts":[["jc","blng_sents_part","simple"]]}';
+  var JA_PITCH_RE = /[\u2460-\u24EA]/g;
+  var JA_KANA_RE = /[\u3040-\u30FF]/;
+  var JA_KANJI_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
 
   var PART_OF_SPEECH_PREFIX = /^\s*([A-Za-z][A-Za-z.&/-]{0,20})\.\s+(.+)$/;
   var KNOWN_PARTS_OF_SPEECH = new Set([
@@ -43,11 +49,38 @@
     return url;
   }
 
-  /** Youdao's US recording (`type=2`); its UK recording is `type=1`. */
-  function youdaoVoiceUrl(text) {
+  /**
+   * Youdao's recording URL. English uses the US recording (`type=2`; UK is `type=1`),
+   * Japanese uses the Japanese voice endpoint (`le=jap`).
+   */
+  function youdaoVoiceUrl(text, language) {
     var url = new URL(YOUDAO_VOICE_API);
     url.searchParams.set('audio', String(text == null ? '' : text).trim());
-    url.searchParams.set('type', '2');
+    if (language === 'ja') url.searchParams.set('le', 'jap');
+    else url.searchParams.set('type', '2');
+    return url;
+  }
+
+  /** The Japanese-Chinese (日汉) dictionary response for a word or phrase. */
+  function youdaoJaWordUrl(word) {
+    var url = new URL(YOUDAO_WORD_API);
+    url.searchParams.set('q', String(word == null ? '' : word).trim());
+    url.searchParams.set('le', 'jap');
+    url.searchParams.set('jsonversion', '2');
+    url.searchParams.set('client', 'mobile');
+    url.searchParams.set('dicts', YOUDAO_JA_DICTS);
+    return url;
+  }
+
+  /** The suggest index covers headwords the 日汉 dictionary is missing (行く, 寝る, 座る…). */
+  function youdaoJaSuggestUrl(word) {
+    var url = new URL(YOUDAO_SUGGEST_API);
+    url.searchParams.set('num', '5');
+    url.searchParams.set('ver', '3.0');
+    url.searchParams.set('doctype', 'json');
+    url.searchParams.set('cache', 'false');
+    url.searchParams.set('le', 'jap');
+    url.searchParams.set('q', String(word == null ? '' : word).trim());
     return url;
   }
 
@@ -246,6 +279,28 @@
     return '/' + text + '/';
   }
 
+  /**
+   * The first run of adjacent <b>...</b> tags, with its text: Youdao marks Japanese
+   * matches one character at a time (<b>食</b><b>べ</b><b>る</b>), so they must be joined.
+   */
+  function boldRunHighlight(raw) {
+    var text = String(raw == null ? '' : raw);
+    var re = /<b>([\s\S]*?)<\/b>/gi;
+    var best = '';
+    var run = '';
+    var lastEnd = -1;
+    var match;
+    while ((match = re.exec(text)) !== null) {
+      var inner = dictionaryPlainText(match[1]);
+      if (!inner) continue;
+      if (lastEnd === -1 || lastEnd === match.index) run += inner;
+      else run = inner;
+      lastEnd = re.lastIndex;
+      if (run.length > best.length) best = run;
+    }
+    return best || null;
+  }
+
   function parseExamples(root, word) {
     var pairs =
       root && root.blng_sents_part && Array.isArray(root.blng_sents_part['sentence-pair'])
@@ -268,6 +323,268 @@
       });
     }
     return examples;
+  }
+
+  // ==================== Japanese (日 → 中) ====================
+
+  function normalizeJaReading(raw) {
+    var s = String(raw == null ? '' : raw)
+      .replace(/[·・]/g, '')
+      .replace(JA_PITCH_RE, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!s) return '';
+    var first = s.split(' ')[0] || '';
+    // A "reading" written with kanji is just the headword again.
+    return JA_KANA_RE.test(first) ? first : '';
+  }
+
+  // jc tr entries wrap their text in {l:{i:[...]}} and sometimes nest exam
+  // objects. Collect the strings and skip everything that is example markup.
+  function collectJcStrings(node, out) {
+    var list = out || [];
+    if (node == null) return list;
+    if (typeof node === 'string') {
+      var text = dictionaryPlainText(node);
+      if (text) list.push(text);
+      return list;
+    }
+    if (Array.isArray(node)) {
+      for (var i = 0; i < node.length; i += 1) collectJcStrings(node[i], list);
+      return list;
+    }
+    if (typeof node === 'object') {
+      if (typeof node['#text'] === 'string') {
+        var plain = dictionaryPlainText(node['#text']);
+        if (plain) list.push(plain);
+        return list;
+      }
+      if (node.l) return collectJcStrings(node.l, list);
+      if (node.i) return collectJcStrings(node.i, list);
+    }
+    return list;
+  }
+
+  function readJcValue(node) {
+    if (!node) return '';
+    if (typeof node === 'string') return node.trim();
+    if (typeof node.i === 'string') return node.i.trim();
+    if (Array.isArray(node.i)) {
+      var joined = node.i.filter(function (part) { return typeof part === 'string'; }).join('');
+      if (joined) return joined.trim();
+    }
+    if (node.l) return readJcValue(node.l);
+    return '';
+  }
+
+  function isKanaOnlyText(text) {
+    var s = String(text || '');
+    if (!s) return false;
+    for (var i = 0; i < s.length; i += 1) {
+      var ch = s.charAt(i);
+      if (!/[\u3040-\u30FF]/.test(ch) && ch !== 'ー') return false;
+    }
+    return true;
+  }
+
+  function mergeGroups(groups) {
+    var merged = [];
+    var byPos = new Map();
+    for (var i = 0; i < groups.length; i += 1) {
+      var group = groups[i];
+      if (!group || !Array.isArray(group.meanings) || !group.meanings.length) continue;
+      var pos = String(group.partOfSpeech == null ? '' : group.partOfSpeech).trim();
+      var key = pos.toLowerCase();
+      if (!byPos.has(key)) {
+        var entry = { partOfSpeech: pos, meanings: [] };
+        byPos.set(key, entry);
+        merged.push(entry);
+      }
+      var target = byPos.get(key);
+      for (var j = 0; j < group.meanings.length; j += 1) {
+        var meaning = group.meanings[j];
+        if (meaning && target.meanings.indexOf(meaning) < 0) target.meanings.push(meaning);
+      }
+    }
+    return merged;
+  }
+
+  function parseJaExamples(root, word) {
+    var pairs =
+      root && root.blng_sents_part && Array.isArray(root.blng_sents_part['sentence-pair'])
+        ? root.blng_sents_part['sentence-pair']
+        : null;
+    if (!pairs) return [];
+    var examples = [];
+    for (var i = 0; i < pairs.length && examples.length < 2; i += 1) {
+      var pair = pairs[i];
+      if (!pair || typeof pair !== 'object') continue;
+      var rich = pair['sentence-eng'] || pair.sentence || '';
+      var sentence = dictionaryPlainText(
+        pair.sentence ? String(pair.sentence) : String(rich == null ? '' : rich)
+      );
+      var chinese = pair['sentence-translation'] == null
+        ? ''
+        : String(pair['sentence-translation']).trim();
+      if (!sentence || !chinese) continue;
+      // A few Youdao 日汉 pairs come back with the columns swapped: the Chinese
+      // sentence is under "sentence" and the Japanese one under "sentence-translation".
+      if (!JA_KANA_RE.test(sentence) && JA_KANA_RE.test(chinese)) {
+        var temp = sentence;
+        sentence = chinese;
+        chinese = temp;
+        rich = '';
+      }
+      examples.push({
+        english: sentence,
+        highlight: boldRunHighlight(rich) || word,
+        chinese: chinese
+      });
+    }
+    return examples;
+  }
+
+  /**
+   * Parses a Youdao 日汉 (jc) response. [requestedWord] is the queried word; only
+   * entries whose origin matches it (or contains it) are used, so かく does not pick
+   * up an unrelated homograph first. Kana-only queries only trust exact matches.
+   */
+  function parseYoudaoJaEntry(raw, requestedWord) {
+    var root;
+    if (typeof raw === 'string') {
+      try {
+        root = JSON.parse(raw);
+      } catch (_error) {
+        return null;
+      }
+    } else if (raw && typeof raw === 'object') {
+      root = raw;
+    } else {
+      return null;
+    }
+    if (!root || typeof root !== 'object') return null;
+    var word = String(requestedWord == null ? '' : requestedWord).trim();
+    if (!word && typeof root.input === 'string') word = root.input.trim();
+    if (!word) return null;
+
+    var allWords =
+      root.jc && Array.isArray(root.jc.word)
+        ? root.jc.word.filter(function (item) { return item && typeof item === 'object'; })
+        : [];
+    var exactWords = allWords.filter(function (item) {
+      return String(item.origin == null ? '' : item.origin).trim() === word;
+    });
+    var relatedWords = allWords.filter(function (item) {
+      return (
+        String(item.origin == null ? '' : item.origin).indexOf(word) >= 0 &&
+        exactWords.indexOf(item) < 0
+      );
+    });
+    var jcWords =
+      exactWords.length > 0 || relatedWords.length > 0
+        ? exactWords.concat(relatedWords)
+        : allWords.slice(0, 1);
+    var jcWord = jcWords[0] || null;
+    var simpleWord =
+      root.simple && Array.isArray(root.simple.word) ? root.simple.word[0] : null;
+
+    var groups = [];
+    for (var w = 0; w < jcWords.length; w += 1) {
+      var entryWord = jcWords[w];
+      var trs = Array.isArray(entryWord.trs) ? entryWord.trs : [];
+      for (var t = 0; t < trs.length; t += 1) {
+        var trGroup = trs[t];
+        var pos = trGroup && typeof trGroup.pos === 'string' ? trGroup.pos.trim() : '';
+        var meanings = [];
+        var trList = trGroup && Array.isArray(trGroup.tr) ? trGroup.tr : [];
+        for (var k = 0; k < trList.length; k += 1) {
+          var item = trList[k];
+          var strings = collectJcStrings(item && item.l, []);
+          for (var s = 0; s < strings.length; s += 1) {
+            if (meanings.indexOf(strings[s]) < 0) meanings.push(strings[s]);
+          }
+        }
+        if (meanings.length > 0) groups.push({ partOfSpeech: pos, meanings: meanings });
+      }
+    }
+
+    var reading = normalizeJaReading(readJcValue(jcWord && jcWord['return-phrase']));
+    if (!reading) reading = normalizeJaReading(readJcValue(simpleWord && simpleWord['return-phrase']));
+    if (!reading) {
+      var speech = (jcWord && jcWord.speech) || (simpleWord && simpleWord.speech) || '';
+      if (speech) {
+        try {
+          reading = normalizeJaReading(decodeURIComponent(String(speech).split('&')[0]));
+        } catch (_error) {
+          reading = '';
+        }
+      }
+    }
+    if (!reading && JA_KANA_RE.test(word) && !JA_KANJI_RE.test(word)) reading = word;
+
+    return {
+      word: word,
+      reading: reading,
+      meanings: mergeGroups(groups),
+      examples: parseJaExamples(root, word),
+      // For kana-only queries such as する the jc list is only homograph kanji
+      // entries (掏る / 刷る / 擦る); the suggest index has the real entry.
+      originMatched:
+        exactWords.length > 0 || relatedWords.length > 0 || !isKanaOnlyText(word)
+    };
+  }
+
+  /**
+   * Parses Youdao's suggest reply for an exact headword match. The suggest index fills
+   * gaps in the 日汉 dictionary (行く, 寝る, 座る, 帰る…) and supplies a kana reading.
+   */
+  function parseYoudaoSuggestEntry(raw, requestedWord) {
+    var root;
+    if (typeof raw === 'string') {
+      try {
+        root = JSON.parse(raw);
+      } catch (_error) {
+        return null;
+      }
+    } else if (raw && typeof raw === 'object') {
+      root = raw;
+    } else {
+      return null;
+    }
+    var word = String(requestedWord == null ? '' : requestedWord).trim();
+    if (!word) return null;
+    var entries =
+      root && root.data && Array.isArray(root.data.entries) ? root.data.entries : [];
+    var exact = null;
+    for (var i = 0; i < entries.length; i += 1) {
+      var entry = entries[i];
+      if (entry && String(entry.entry == null ? '' : entry.entry).trim() === word) {
+        exact = entry;
+        break;
+      }
+    }
+    if (!exact) return null;
+
+    var show = String(exact.show == null ? '' : exact.show);
+    var pipe = show.indexOf('|');
+    var reading = pipe >= 0 ? normalizeJaReading(show.slice(pipe + 1)) : '';
+    var explain = String(exact.explain == null ? '' : exact.explain).trim();
+    if (!explain) return null;
+
+    var posMatch = explain.match(/^【([^】]+)】\s*([\s\S]*)$/);
+    var pos = posMatch ? posMatch[1].trim() : '';
+    var body = posMatch ? posMatch[2] : explain;
+    var meanings = body
+      .split(/[。；;]+/)
+      .map(function (part) { return part.trim(); })
+      .filter(Boolean)
+      .slice(0, 8);
+    if (!meanings.length) return null;
+    return {
+      word: word,
+      reading: reading,
+      meanings: [{ partOfSpeech: pos, meanings: meanings }]
+    };
   }
 
   /** The Youdao word entry in [raw], or null when it has no Chinese meanings. */
@@ -368,8 +685,12 @@
     MAX_YOUDAO_SPEECH_BYTES: MAX_YOUDAO_SPEECH_BYTES,
     YOUDAO_WORD_API: YOUDAO_WORD_API,
     YOUDAO_VOICE_API: YOUDAO_VOICE_API,
+    YOUDAO_SUGGEST_API: YOUDAO_SUGGEST_API,
     YOUDAO_DICTS: YOUDAO_DICTS,
+    YOUDAO_JA_DICTS: YOUDAO_JA_DICTS,
     youdaoWordUrl: youdaoWordUrl,
+    youdaoJaWordUrl: youdaoJaWordUrl,
+    youdaoJaSuggestUrl: youdaoJaSuggestUrl,
     youdaoVoiceUrl: youdaoVoiceUrl,
     looksLikeMp3: looksLikeMp3,
     stringList: stringList,
@@ -378,6 +699,8 @@
     dictionaryPlainText: dictionaryPlainText,
     formatIpa: formatIpa,
     parseYoudaoEntry: parseYoudaoEntry,
+    parseYoudaoJaEntry: parseYoudaoJaEntry,
+    parseYoudaoSuggestEntry: parseYoudaoSuggestEntry,
     readResponseBytesLimited: readResponseBytesLimited
   };
 });

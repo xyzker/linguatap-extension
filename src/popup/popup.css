@@ -200,6 +200,51 @@ h1 {
   outline-offset: 2px;
 }
 
+.language-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 11px 12px;
+}
+
+.language-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.language-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.language-desc {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.select {
+  flex: 0 0 auto;
+  max-width: 112px;
+  padding: 6px 7px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .access-card {
   margin-top: 10px;
   padding: 11px 12px;

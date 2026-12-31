@@ -21,11 +21,27 @@
   window.__linguatapExtensionInstalled = true;
 
   var LT = globalThis.LinguaTap || {};
+  var JA = LT.JA || {};
+  var jaSegmentSpans = typeof JA.segmentSpans === 'function' ? JA.segmentSpans : null;
+  var jaExpandWordBoundaries =
+    typeof JA.expandWordBoundaries === 'function' ? JA.expandWordBoundaries : null;
+  var jaCountWords = typeof JA.countWords === 'function' ? JA.countWords : null;
+  var jaNormalizeWord = typeof JA.normalizeWord === 'function' ? JA.normalizeWord : null;
+  var jaNormalizePhrase =
+    typeof JA.normalizePhrase === 'function' ? JA.normalizePhrase : null;
+  var jaKanaToRomaji = typeof JA.kanaToRomaji === 'function' ? JA.kanaToRomaji : null;
   var vocabularyId =
     typeof LT.vocabularyId === 'function'
       ? LT.vocabularyId
-      : function (word) {
-          return 'en:' + String(word == null ? '' : word).trim().replace(/\s+/g, ' ').toLowerCase();
+      : function (word, language) {
+          var text = String(word == null ? '' : word).trim().replace(/\s+/g, ' ');
+          var lang = language === 'ja' || language === 'en' ? language : null;
+          if (!lang) {
+            lang = /[\u3005\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(text)
+              ? 'ja'
+              : 'en';
+          }
+          return lang + ':' + text.toLowerCase();
         };
   var normalizeEntries =
     typeof LT.normalizeEntries === 'function'
@@ -43,7 +59,13 @@
     typeof LT.normalizeSettings === 'function'
       ? LT.normalizeSettings
       : function (raw) {
-          return { learnMode: !raw || raw.learnMode !== false };
+          return {
+            learnMode: !raw || raw.learnMode !== false,
+            lookupLanguage:
+              raw && (raw.lookupLanguage === 'en' || raw.lookupLanguage === 'ja')
+                ? raw.lookupLanguage
+                : 'auto'
+          };
         };
   var isHttpUrl =
     typeof LT.isHttpUrl === 'function'
@@ -110,6 +132,8 @@
   // Latin letters plus the apostrophes and hyphens that belong inside words.
   var WORD_CHAR = /[A-Za-z\u00C0-\u024F\u1E00-\u1EFF'\u2019\u2011\-]/;
   var LETTER = /[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]/;
+  var KANA_CHAR = /[\u3040-\u30FF]/;
+  var JA_CHAR = /[\u3005\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
 
   var WORD_TAP_SLOP = 5;
   var LOOKUP_CARD_MAX_HEIGHT = 420;
@@ -119,6 +143,7 @@
   // ---- State --------------------------------------------------------------
 
   var learnMode = true;
+  var lookupLanguage = 'auto';
   var lookupState = null;
   var lookupToken = 0;
   var speechEpoch = 0;
@@ -138,6 +163,9 @@
   var savedWordIds = Object.create(null);
   var savedWords = [];
   var savedRegex = null;
+  var savedJapaneseWords = [];
+  var savedJapaneseSet = Object.create(null);
+  var savedJapanesePhrases = [];
   var savedObserver = null;
   var savedScanTimer = 0;
   var savedSupported = !!(window.CSS && CSS.highlights && typeof Highlight !== 'undefined');
@@ -271,6 +299,19 @@
     .lt-word.lt-word-long {
       font-size: 18px;
     }
+    .lt-lemma {
+      max-width: 100%;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--lt-variant);
+      color: var(--lt-muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1.4;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .lt-actions {
       position: absolute;
       top: 6px;
@@ -340,6 +381,11 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .lt-pron .lt-romaji {
+      font-weight: 500;
+      font-style: italic;
+      opacity: 0.82;
     }
     .lt-body {
       flex: 1 1 auto;
@@ -722,7 +768,7 @@
 
   function runSavedScan() {
     if (!savedSupported) return;
-    if (!savedRegex || !savedWords.length) {
+    if ((!savedRegex || !savedWords.length) && !hasJapaneseSaved()) {
       clearSavedHighlight();
       return;
     }
@@ -756,25 +802,66 @@
       }
     });
     var node;
+    function addRange(node, start, end) {
+      if (count >= MAX_SAVED_RANGES || end <= start) return;
+      try {
+        var range = document.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, end);
+        highlight.add(range);
+        count += 1;
+      } catch (_error) {
+        // skip this match
+      }
+    }
     while ((node = walker.nextNode()) && count < MAX_SAVED_RANGES) {
       var text = node.nodeValue;
-      savedRegex.lastIndex = 0;
-      var match;
-      while ((match = savedRegex.exec(text)) !== null && count < MAX_SAVED_RANGES) {
-        var start = match.index;
-        var end = start + match[0].length;
-        if (end > start) {
-          try {
-            var range = document.createRange();
-            range.setStart(node, start);
-            range.setEnd(node, end);
-            highlight.add(range);
-            count += 1;
-          } catch (_error) {
-            // skip this match
+      if (savedRegex && savedWords.length) {
+        savedRegex.lastIndex = 0;
+        var match;
+        while ((match = savedRegex.exec(text)) !== null && count < MAX_SAVED_RANGES) {
+          var start = match.index;
+          var end = start + match[0].length;
+          addRange(node, start, end);
+          if (savedRegex.lastIndex <= start) savedRegex.lastIndex = start + 1;
+        }
+      }
+      if (
+        jaSegmentSpans &&
+        hasJapaneseSaved() &&
+        JA_CHAR.test(text)
+      ) {
+        var spans = jaSegmentSpans(text).filter(function (span) {
+          return span.word && span.end > span.start;
+        });
+        if (spans.length) {
+          var tokens = spans.map(function (span) { return normalizeJa(span.text); });
+          for (var ti = 0; ti < tokens.length && count < MAX_SAVED_RANGES; ti += 1) {
+            if (tokens[ti] && savedJapaneseSet[tokens[ti]]) {
+              addRange(node, spans[ti].start, spans[ti].end);
+            }
+          }
+          for (var pi = 0; pi < savedJapanesePhrases.length; pi += 1) {
+            var phrase = savedJapanesePhrases[pi];
+            if (phrase.length < 2) continue;
+            for (var ti2 = 0; ti2 + phrase.length <= tokens.length; ti2 += 1) {
+              var matched = true;
+              for (var k = 0; k < phrase.length; k += 1) {
+                if (tokens[ti2 + k] !== phrase[k]) {
+                  matched = false;
+                  break;
+                }
+              }
+              if (!matched) continue;
+              addRange(
+                node,
+                spans[ti2].start,
+                spans[ti2 + phrase.length - 1].end
+              );
+              ti2 += phrase.length - 1;
+            }
           }
         }
-        if (savedRegex.lastIndex <= start) savedRegex.lastIndex = start + 1;
       }
     }
     try {
@@ -805,7 +892,7 @@
   function observeSavedWords() {
     if (savedObserver || !document.body) return;
     savedObserver = new MutationObserver(function () {
-      if (savedWords.length) scheduleSavedScan(350);
+      if (savedWords.length || hasJapaneseSaved()) scheduleSavedScan(350);
     });
     savedObserver.observe(document.body, {
       childList: true,
@@ -819,12 +906,45 @@
     savedWordIds = Object.create(null);
     var words = [];
     var seen = Object.create(null);
+    var jaWords = [];
+    var jaSet = Object.create(null);
+    var jaPhrases = [];
+    var jaPhraseSeen = Object.create(null);
+    var collected = 0;
     for (var i = 0; i < entries.length; i += 1) {
       var entry = entries[i];
       savedWordIds[entry.id] = true;
-      if (words.length >= 500) continue;
+      if (collected >= 500) continue;
       var word = collapseSpace(entry.word);
-      if (!word || !LETTER.test(word)) continue;
+      if (!word) continue;
+      if (hasJapaneseChar(word)) {
+        collected += 1;
+        var isPhraseWord =
+          typeof LT.isPhrase === 'function' ? LT.isPhrase(word) : /\s+/.test(word);
+        if (!isPhraseWord && jaCountWords && jaCountWords(word) > 1) isPhraseWord = true;
+        if (isPhraseWord) {
+          var parts = jaWordsOf(word);
+          if (parts.length >= 2) {
+            var phraseKey = parts.join('\u0001');
+            if (!jaPhraseSeen[phraseKey]) {
+              jaPhraseSeen[phraseKey] = true;
+              jaPhrases.push(parts);
+            }
+          } else if (parts.length === 1 && !jaSet[parts[0]]) {
+            jaSet[parts[0]] = true;
+            jaWords.push(parts[0]);
+          }
+        } else {
+          var normalized = normalizeJa(word);
+          if (normalized && !jaSet[normalized]) {
+            jaSet[normalized] = true;
+            jaWords.push(normalized);
+          }
+        }
+        continue;
+      }
+      if (!LETTER.test(word)) continue;
+      collected += 1;
       var key = word.toLowerCase();
       if (seen[key]) continue;
       seen[key] = true;
@@ -833,11 +953,17 @@
     words.sort(function (a, b) {
       return b.length - a.length;
     });
+    jaPhrases.sort(function (a, b) {
+      return b.length - a.length;
+    });
     savedWords = words;
     savedRegex = buildSavedRegex();
+    savedJapaneseWords = jaWords;
+    savedJapaneseSet = jaSet;
+    savedJapanesePhrases = jaPhrases;
     if (savedSupported) {
       observeSavedWords();
-      scheduleSavedScan(savedWords.length ? 0 : 10);
+      scheduleSavedScan(savedWords.length || hasJapaneseSaved() ? 0 : 10);
     }
     if (lookupState) {
       var isSaved = !!savedWordIds[lookupState.savedId];
@@ -846,6 +972,81 @@
         syncSaveButton();
       }
     }
+  }
+
+  // ---- Language detection (English vs Japanese) ----------------------------
+
+  function hasKana(text) {
+    return KANA_CHAR.test(String(text == null ? '' : text));
+  }
+
+  function hasJapaneseChar(text) {
+    return JA_CHAR.test(String(text == null ? '' : text));
+  }
+
+  function hasJapaneseSaved() {
+    return savedJapaneseWords.length > 0 || savedJapanesePhrases.length > 0;
+  }
+
+  function normalizeJa(text) {
+    return jaNormalizeWord ? jaNormalizeWord(text) : collapseSpace(text);
+  }
+
+  function normalizeJaPhrase(text) {
+    return jaNormalizePhrase ? jaNormalizePhrase(text) : collapseSpace(text);
+  }
+
+  function jaWordsOf(text) {
+    if (!jaSegmentSpans) return [];
+    return jaSegmentSpans(text)
+      .filter(function (span) { return span.word; })
+      .map(function (span) { return normalizeJa(span.text); })
+      .filter(Boolean);
+  }
+
+  function nearestLangValue(node) {
+    var element = node && node.nodeType === 3 ? node.parentElement : node;
+    while (element && element.nodeType === 1) {
+      try {
+        var attr =
+          (element.getAttribute &&
+            (element.getAttribute('lang') || element.getAttribute('xml:lang'))) || '';
+        if (attr) return String(attr).trim().toLowerCase();
+      } catch (_error) {
+        // noop
+      }
+      element = element.parentElement;
+    }
+    return '';
+  }
+
+  /**
+   * Resolves which language a click or selection belongs to. A forced setting wins;
+   * in auto mode kana always means Japanese, pure Latin text means English, and a
+   * kanji-only word uses the surrounding kana or the nearest lang attribute.
+   */
+  function detectLanguageForNode(node, sampleText, contextText) {
+    if (lookupLanguage === 'en' || lookupLanguage === 'ja') return lookupLanguage;
+    var sample = String(sampleText == null ? '' : sampleText);
+    if (hasKana(sample)) return 'ja';
+    if (/[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]/.test(sample) && !hasJapaneseChar(sample)) {
+      return 'en';
+    }
+    if (!hasJapaneseChar(sample)) {
+      if (hasKana(contextText)) return 'ja';
+      var attr0 = nearestLangValue(node);
+      return /^ja(?:$|[-_])/.test(attr0) ? 'ja' : 'en';
+    }
+    // Japanese characters without kana (pure kanji): surrounding kana or lang="ja" decides.
+    if (hasKana(contextText)) return 'ja';
+    var attr = nearestLangValue(node);
+    return /^ja(?:$|[-_])/.test(attr) ? 'ja' : 'en';
+  }
+
+  function hasJapaneseLookupChars(text) {
+    return typeof JA.hasJapaneseChar === 'function'
+      ? JA.hasJapaneseChar(text)
+      : hasJapaneseChar(text);
   }
 
   // ---- The caret under a point (ported from lookup.js) ---------------------
@@ -1031,13 +1232,80 @@
     return { node: node, start: start, end: end, word: word };
   }
 
+  /**
+   * The Japanese word around a caret. ICU segmentation runs on the whole block so words
+   * split across inline elements still resolve, and conjugated kana tails are re-joined
+   * by JA.segmentSpans (食べました stays one word).
+   */
+  function jaWordAt(node, offset) {
+    if (!jaSegmentSpans) return null;
+    var text = node && node.nodeValue ? node.nodeValue : '';
+    if (!text) return null;
+    var block = blockContainer(node);
+    if (!block) return null;
+    var model = blockTextModel(block);
+    var offsetInBlock = blockOffsetAt(model, node, offset);
+    if (offsetInBlock < 0) return null;
+    var spans = jaSegmentSpans(model.joined).filter(function (span) {
+      return span.word && span.end > span.start;
+    });
+    if (!spans.length) return null;
+
+    function spanAt(position) {
+      for (var i = 0; i < spans.length; i += 1) {
+        if (position >= spans[i].start && position < spans[i].end) return spans[i];
+      }
+      return null;
+    }
+
+    var probe = offsetInBlock;
+    var span = spanAt(probe);
+    if (!span) span = spanAt(probe - 1);
+    if (!span) {
+      var nearby = [probe - 2, probe + 1, probe - 3, probe + 2];
+      for (var i = 0; i < nearby.length; i += 1) {
+        span = spanAt(nearby[i]);
+        if (span) break;
+      }
+    }
+    if (!span) return null;
+    var word = normalizeJa(span.text);
+    if (!word || word.length > MAX_QUERY_CHARS || !hasJapaneseLookupChars(word)) return null;
+    var startPos = blockPositionAt(model, span.start);
+    var endPos = blockPositionAt(model, span.end);
+    if (!startPos || !endPos) return null;
+    try {
+      var range = document.createRange();
+      range.setStart(startPos.node, startPos.offset);
+      range.setEnd(endPos.node, endPos.offset);
+      return {
+        node: startPos.node,
+        start: startPos.offset,
+        end: endPos.offset,
+        word: word,
+        displayWord: span.text,
+        spanStart: span.start,
+        spanEnd: span.end,
+        range: range,
+        model: model
+      };
+    } catch (_error) {
+      return null;
+    }
+  }
+
   /** Every box the word is painted in; a word that wraps has more than one. */
   function wordClientRects(info) {
     var out = [];
     try {
-      var range = document.createRange();
-      range.setStart(info.node, info.start);
-      range.setEnd(info.node, Math.min(info.end, (info.node.nodeValue || '').length));
+      var range;
+      if (info && info.range) {
+        range = info.range;
+      } else {
+        range = document.createRange();
+        range.setStart(info.node, info.start);
+        range.setEnd(info.node, Math.min(info.end, (info.node.nodeValue || '').length));
+      }
       var rects = range.getClientRects();
       for (var i = 0; i < rects.length; i += 1) {
         if (rects[i].width || rects[i].height) out.push(rects[i]);
@@ -1162,9 +1430,23 @@
     return String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
   }
 
-  function clipQuery(text) {
+  function clipQuery(text, lang) {
     var clean = collapseSpace(text);
     if (!clean) return '';
+    if (lang === 'ja') {
+      clean = normalizeJaPhrase(clean);
+      if (!clean) return '';
+      if (jaSegmentSpans && jaCountWords && jaCountWords(clean) > MAX_QUERY_WORDS) {
+        var spans = jaSegmentSpans(clean).filter(function (span) {
+          return span.word;
+        });
+        if (spans.length >= MAX_QUERY_WORDS) {
+          clean = normalizeJaPhrase(clean.slice(0, spans[MAX_QUERY_WORDS - 1].end));
+        }
+      }
+      if (clean.length > MAX_QUERY_CHARS) clean = normalizeJaPhrase(clean.slice(0, MAX_QUERY_CHARS));
+      return clean;
+    }
     // Selection handles often include the punctuation around a phrase.
     clean = clean.replace(/^[^A-Za-z0-9\u00C0-\u024F\u1E00-\u1EFF]+/, '');
     clean = clean.replace(/[^A-Za-z0-9\u00C0-\u024F\u1E00-\u1EFF]+$/, '');
@@ -1201,26 +1483,44 @@
     return ABBREVIATIONS.test(text.slice(Math.max(0, match.index - 12), match.index + 1));
   }
 
-  function sentenceFromJoined(joined, start, end) {
+  var JA_TERMINATOR = /[。．！？!?]+[」』”’）\]】]*/g;
+
+  function sentenceFromJoined(joined, start, end, lang) {
     if (!joined) return '';
     var sentenceStart = 0;
-    var match;
-    TERMINATOR.lastIndex = 0;
-    while ((match = TERMINATOR.exec(joined)) !== null) {
-      var terminator = match.index + match[0].length;
-      if (terminator >= start) break;
-      if (isFalseBoundary(joined, match)) continue;
-      sentenceStart = terminator;
-    }
-
     var sentenceEnd = joined.length;
-    TERMINATOR.lastIndex = 0;
-    while ((match = TERMINATOR.exec(joined)) !== null) {
-      var after = match.index + match[0].length;
-      if (after <= end) continue;
-      if (isFalseBoundary(joined, match)) continue;
-      sentenceEnd = after;
-      break;
+    var match;
+    if (lang === 'ja') {
+      // Japanese sentences end at 。！？ even without a following space.
+      JA_TERMINATOR.lastIndex = 0;
+      while ((match = JA_TERMINATOR.exec(joined)) !== null) {
+        var jaTerminator = match.index + match[0].length;
+        if (jaTerminator >= start) break;
+        sentenceStart = jaTerminator;
+      }
+      JA_TERMINATOR.lastIndex = 0;
+      while ((match = JA_TERMINATOR.exec(joined)) !== null) {
+        var jaAfter = match.index + match[0].length;
+        if (jaAfter <= end) continue;
+        sentenceEnd = jaAfter;
+        break;
+      }
+    } else {
+      TERMINATOR.lastIndex = 0;
+      while ((match = TERMINATOR.exec(joined)) !== null) {
+        var terminator = match.index + match[0].length;
+        if (terminator >= start) break;
+        if (isFalseBoundary(joined, match)) continue;
+        sentenceStart = terminator;
+      }
+      TERMINATOR.lastIndex = 0;
+      while ((match = TERMINATOR.exec(joined)) !== null) {
+        var after = match.index + match[0].length;
+        if (after <= end) continue;
+        if (isFalseBoundary(joined, match)) continue;
+        sentenceEnd = after;
+        break;
+      }
     }
 
     var sentence = collapseSpace(joined.slice(sentenceStart, sentenceEnd));
@@ -1237,7 +1537,7 @@
     return sentence;
   }
 
-  function sentenceAround(info) {
+  function sentenceAround(info, lang) {
     if (!info || !info.node) return '';
     var container = blockContainer(info.node);
     if (!container) return '';
@@ -1258,10 +1558,10 @@
       total += text.length;
     }
     if (start < 0) return '';
-    return sentenceFromJoined(pieces.join(''), start, end);
+    return sentenceFromJoined(pieces.join(''), start, end, lang);
   }
 
-  function sentenceAroundRange(range) {
+  function sentenceAroundRange(range, lang) {
     try {
       var block = blockContainer(range.startContainer);
       if (!block) return '';
@@ -1293,7 +1593,7 @@
         end = Math.min(joinedLength, start + range.toString().length);
       }
       if (end < start) end = start;
-      return sentenceFromJoined(joined, start, end);
+      return sentenceFromJoined(joined, start, end, lang);
     } catch (_error) {
       return '';
     }
@@ -1322,6 +1622,7 @@
 
   function rectOfWord(info) {
     try {
+      if (info && info.range) return rectOfRange(info.range);
       var range = document.createRange();
       range.setStart(info.node, info.start);
       range.setEnd(info.node, Math.min(info.end, (info.node.nodeValue || '').length));
@@ -1452,7 +1753,7 @@
     body.appendChild(box);
   }
 
-  function appendExamples(body, examples) {
+  function appendExamples(body, examples, lang) {
     if (!examples || !examples.length) return;
     var wrap = el('div', 'lt-example');
     wrap.appendChild(el('div', 'lt-section-label', 'Examples'));
@@ -1463,7 +1764,7 @@
       speakButton.addEventListener('click', function (event) {
         event.preventDefault();
         event.stopPropagation();
-        speakInLookup(example.english, true);
+        speakInLookup(example.english, true, lang);
       });
       card.appendChild(speakButton);
       var content = el('div', 'lt-soft-content');
@@ -1546,19 +1847,34 @@
     title.appendChild(
       el('span', word.length > 30 ? 'lt-word lt-word-long' : 'lt-word', word)
     );
+    if (state.entry && state.entry.lemma) {
+      title.appendChild(el('span', 'lt-lemma', 'Base form: ' + state.entry.lemma));
+    }
 
     var pronounce = el('button', 'lt-pron');
     pronounce.type = 'button';
-    pronounce.title = 'Pronounce';
-    pronounce.setAttribute('aria-label', 'Pronounce');
+    pronounce.title = state.lang === 'ja' ? 'Pronounce reading' : 'Pronounce';
+    pronounce.setAttribute('aria-label', pronounce.title);
     pronounce.appendChild(iconElement('volume'));
-    pronounce.appendChild(
-      el('span', null, state.entry && state.entry.ipa ? state.entry.ipa : 'Listen')
-    );
+    var japaneseReading =
+      state.lang === 'ja' && state.entry ? state.entry.reading || state.entry.ipa || '' : '';
+    if (japaneseReading) {
+      pronounce.appendChild(el('span', 'lt-reading', japaneseReading));
+      var romaji = jaKanaToRomaji ? jaKanaToRomaji(japaneseReading) : '';
+      if (romaji) pronounce.appendChild(el('span', 'lt-romaji', '· ' + romaji));
+    } else {
+      pronounce.appendChild(
+        el('span', null, state.entry && state.entry.ipa ? state.entry.ipa : 'Listen')
+      );
+    }
     pronounce.addEventListener('click', function (event) {
       event.preventDefault();
       event.stopPropagation();
-      speakInLookup(word, true);
+      var spoken = word;
+      if (state.lang === 'ja' && state.entry) {
+        spoken = state.entry.reading || state.entry.ipa || word;
+      }
+      speakInLookup(spoken, true, state.lang);
     });
     title.appendChild(pronounce);
     header.appendChild(title);
@@ -1604,12 +1920,12 @@
       if (state.sentence) {
         body.appendChild(
           buildContextCard(state.sentence, null, function () {
-            speakInLookup(state.sentence, true);
+            speakInLookup(state.sentence, true, state.lang);
           })
         );
       }
       if (state.entry && Array.isArray(state.entry.examples) && state.entry.examples.length) {
-        appendExamples(body, state.entry.examples);
+        appendExamples(body, state.entry.examples, state.lang);
       }
     }
     card.appendChild(body);
@@ -1624,9 +1940,10 @@
 
   // ---- Lookup state -------------------------------------------------------
 
-  function speakInLookup(text, reportFailure) {
+  function speakInLookup(text, reportFailure, lang) {
     var state = lookupState;
     var token = state ? state.token : 0;
+    var speechLang = lang === 'ja' ? 'ja' : lang === 'en' ? 'en' : state && state.lang === 'ja' ? 'ja' : 'en';
     var epoch = (speechEpoch += 1);
     try {
       if (window.speechSynthesis) window.speechSynthesis.cancel();
@@ -1636,6 +1953,7 @@
     var promise =
       typeof speakText === 'function'
         ? speakText(text, {
+            lang: speechLang,
             isCancelled: function () {
               return speechEpoch !== epoch || !lookupState || lookupState.token !== token;
             }
@@ -1649,7 +1967,8 @@
   }
 
   function sendLookup(token, query) {
-    sendRuntimeMessage({ type: 'LINGUATAP_LOOKUP', word: query }, function (response) {
+    var lang = lookupState && lookupState.lang === 'ja' ? 'ja' : 'en';
+    sendRuntimeMessage({ type: 'LINGUATAP_LOOKUP', word: query, lang: lang }, function (response) {
       if (!lookupState || lookupState.token !== token || lookupState.query !== query) return;
       var entry = response && response.entry ? response.entry : null;
       var problem = entry ? null : response && response.problem ? response.problem : 'NETWORK';
@@ -1665,7 +1984,7 @@
       lookupState.entry = entry;
       lookupState.problem = problem;
       lookupState.displayWord = entry && entry.word ? entry.word : query;
-      lookupState.savedId = vocabularyId(lookupState.displayWord);
+      lookupState.savedId = vocabularyId(lookupState.displayWord, lookupState.lang);
       lookupState.saved = !!savedWordIds[lookupState.savedId];
       var shouldSave = !!lookupState.pendingSave;
       lookupState.pendingSave = false;
@@ -1678,17 +1997,32 @@
   }
 
   function openLookup(payload) {
-    var word = clipQuery(payload.word);
-    if (!word || !LETTER.test(word)) {
-      toast('Click an English word or select an English phrase.');
+    var lang = payload.lang === 'ja' ? 'ja' : 'en';
+    var isJa = lang === 'ja';
+    var word = clipQuery(payload.word, lang);
+    if (!word || (isJa ? !hasJapaneseLookupChars(word) : !LETTER.test(word))) {
+      toast(
+        isJa
+          ? 'Click a Japanese word or select a Japanese phrase.'
+          : 'Click an English word or select an English phrase.'
+      );
       return;
     }
     var cleaned = cleanLookupText(word);
-    if (!cleaned || !LETTER.test(cleaned)) {
-      toast('Click an English word or select an English phrase.');
+    if (!cleaned || (isJa ? !hasJapaneseLookupChars(cleaned) : !LETTER.test(cleaned))) {
+      toast(
+        isJa
+          ? 'Click a Japanese word or select a Japanese phrase.'
+          : 'Click an English word or select an English phrase.'
+      );
       return;
     }
-    if (cleaned.length > MAX_QUERY_CHARS || cleaned.split(/\s+/).length > MAX_QUERY_WORDS) {
+    var wordCount = isJa
+      ? jaCountWords
+        ? jaCountWords(cleaned)
+        : cleaned.length
+      : cleaned.split(/\s+/).length;
+    if (cleaned.length > MAX_QUERY_CHARS || wordCount > MAX_QUERY_WORDS) {
       toast('Select a word or a short phrase to look up.');
       return;
     }
@@ -1697,7 +2031,7 @@
     var sentence = cleanPageSentence(payload.sentence);
     lookupToken += 1;
     var token = lookupToken;
-    var savedId = vocabularyId(cleaned);
+    var savedId = vocabularyId(cleaned, lang);
     clearHideTimer();
     cancelSelectionTimer();
     lookupState = {
@@ -1712,6 +2046,7 @@
       sourceTitle: sourceTitle,
       savedId: savedId,
       saved: !!savedWordIds[savedId],
+      lang: lang,
       saving: false,
       removing: false,
       pendingSave: false,
@@ -1730,7 +2065,7 @@
     if (payload.highlightInfo) paintLookupHighlight(payload.highlightInfo);
     else if (payload.highlightRange) paintLookupHighlight(payload.highlightRange);
     renderCard();
-    speakInLookup(cleaned, false);
+    speakInLookup(cleaned, false, lang);
     sendLookup(token, cleaned);
   }
 
@@ -1740,7 +2075,7 @@
     lookupState.entry = null;
     lookupState.problem = null;
     lookupState.displayWord = lookupState.query;
-    lookupState.savedId = vocabularyId(lookupState.query);
+    lookupState.savedId = vocabularyId(lookupState.query, lookupState.lang);
     lookupState.saved = !!savedWordIds[lookupState.savedId];
     renderCard();
     sendLookup(lookupState.token, lookupState.query);
@@ -1753,6 +2088,8 @@
     if (!word) return;
     var entry = {
       word: word,
+      language: state.lang === 'ja' ? 'ja' : 'en',
+      lemma: state.entry && state.entry.lemma ? state.entry.lemma : null,
       ipa: state.entry && state.entry.ipa ? state.entry.ipa : null,
       meanings: state.entry && Array.isArray(state.entry.meanings) ? state.entry.meanings : [],
       examples: state.entry && Array.isArray(state.entry.examples) ? state.entry.examples : [],
@@ -1896,8 +2233,15 @@
     return { node: last, offset: (last.nodeValue || '').length };
   }
 
+  function expandSelectionBoundaries(text, start, end, lang) {
+    if (lang === 'ja' && jaExpandWordBoundaries) {
+      return jaExpandWordBoundaries(text, start, end);
+    }
+    return expandWordBoundaries(text, start, end);
+  }
+
   /** Pulls selection edges that fall inside a word out to the whole word. */
-  function snapRangeToWords(range) {
+  function snapRangeToWords(range, lang) {
     var before;
     try {
       before = range.toString();
@@ -1922,7 +2266,12 @@
         ? blockOffsetAt(endModel, range.endContainer, range.endOffset)
         : -1;
       if (startModel && endModel && startModel === endModel && startOffset >= 0 && endOffset >= 0) {
-        var bounds = expandWordBoundaries(startModel.joined, startOffset, endOffset);
+        var bounds = expandSelectionBoundaries(
+          startModel.joined,
+          startOffset,
+          endOffset,
+          lang
+        );
         if (bounds.start !== startOffset) {
           var startPos = blockPositionAt(startModel, bounds.start);
           if (startPos) {
@@ -1939,7 +2288,12 @@
         }
       } else {
         if (startModel && startOffset >= 0) {
-          var startBounds = expandWordBoundaries(startModel.joined, startOffset, startOffset);
+          var startBounds = expandSelectionBoundaries(
+            startModel.joined,
+            startOffset,
+            startOffset,
+            lang
+          );
           if (startBounds.start !== startOffset) {
             var startOnly = blockPositionAt(startModel, startBounds.start);
             if (startOnly) {
@@ -1949,7 +2303,12 @@
           }
         }
         if (endModel && endOffset >= 0) {
-          var endBounds = expandWordBoundaries(endModel.joined, endOffset, endOffset);
+          var endBounds = expandSelectionBoundaries(
+            endModel.joined,
+            endOffset,
+            endOffset,
+            lang
+          );
           if (endBounds.end !== endOffset) {
             var endOnly = blockPositionAt(endModel, endBounds.end);
             if (endOnly) {
@@ -2007,8 +2366,25 @@
     if (isEditable(anchorEl) || isPageChrome(anchorEl)) return null;
     if (isYoutubeLanguageReactorUi(selection.focusNode)) return null;
 
+    var beforeText = '';
+    try {
+      beforeText = range.toString();
+    } catch (_error) {
+      beforeText = '';
+    }
+    var startBlock = blockContainer(range.startContainer);
+    var contextText = '';
+    if (startBlock) {
+      try {
+        contextText = blockTextModel(startBlock).joined;
+      } catch (_error) {
+        contextText = '';
+      }
+    }
+    var lang = detectLanguageForNode(range.startContainer, beforeText, contextText);
+
     // Partial-word drags become whole-word selections (visual selection included).
-    if (snapRangeToWords(range)) {
+    if (snapRangeToWords(range, lang)) {
       try {
         selection.removeAllRanges();
         selection.addRange(range);
@@ -2023,9 +2399,14 @@
     } catch (_error) {
       rawText = '';
     }
-    var text = clipQuery(rawText);
-    if (!text || !LETTER.test(text)) return null;
-    return { text: text, rawText: rawText, range: range };
+    var text = clipQuery(rawText, lang);
+    if (!text) return null;
+    if (lang === 'ja') {
+      if (!hasJapaneseLookupChars(text)) return null;
+    } else if (!LETTER.test(text)) {
+      return null;
+    }
+    return { text: text, rawText: rawText, range: range, lang: lang };
   }
 
   function isSelectionLookupOpen(info) {
@@ -2045,7 +2426,15 @@
       if (!info) return;
       if (isSelectionLookupOpen(info)) return;
       // Single words stay click-triggered; selecting several words opens the phrase card.
-      if (collapseSpace(info.text).split(' ').length < 2) return;
+      var wordCount =
+        info.lang === 'ja'
+          ? jaCountWords
+            ? jaCountWords(info.text)
+            : info.text.replace(/\s+/g, '').length > 1
+              ? 2
+              : 1
+          : collapseSpace(info.text).split(' ').length;
+      if (wordCount < 2) return;
       var rect = rectOfRange(info.range);
       if (!rect) return;
       var cloneRange = null;
@@ -2054,7 +2443,7 @@
       } catch (_error) {
         cloneRange = null;
       }
-      var sentence = sentenceAroundRange(info.range);
+      var sentence = sentenceAroundRange(info.range, info.lang);
       clearHideTimer();
       openLookup({
         word: info.text,
@@ -2065,7 +2454,8 @@
         highlightRange: cloneRange,
         mode: 'phrase',
         pinned: false,
-        selectionText: info.rawText
+        selectionText: info.rawText,
+        lang: info.lang
       });
     }, delay == null ? SELECTION_LOOKUP_DELAY_MS : delay);
   }
@@ -2172,7 +2562,23 @@
 
     var caret = caretAt(event.clientX, event.clientY);
     if (!caret) return;
-    var info = wordAt(caret.node, caret.offset);
+    var nodeText = caret.node && caret.node.nodeValue ? caret.node.nodeValue : '';
+    var sampleStart = Math.max(0, caret.offset - 1);
+    var sampleEnd = Math.min(nodeText.length, caret.offset + 1);
+    var sample = nodeText.slice(sampleStart, sampleEnd);
+    if (!sample) sample = nodeText.charAt(Math.max(0, caret.offset - 1)) || '';
+    var block = blockContainer(caret.node);
+    var contextText = '';
+    if (block) {
+      try {
+        contextText = blockTextModel(block).joined;
+      } catch (_error) {
+        contextText = '';
+      }
+    }
+    if (!contextText) contextText = nodeText;
+    var lang = detectLanguageForNode(caret.node, sample, contextText);
+    var info = lang === 'ja' ? jaWordAt(caret.node, caret.offset) : wordAt(caret.node, caret.offset);
     if (!info) return;
     // Blank space around the text keeps the page's behavior: open the post, follow the row.
     if (!isOnWord(info, event.clientX, event.clientY)) return;
@@ -2182,14 +2588,22 @@
     clearHideTimer();
     cancelSelectionTimer();
     var rect = rectOfWord(info);
-    var sentence = sentenceAround(info);
+    var sentence =
+      lang === 'ja'
+        ? info.model
+          ? sentenceFromJoined(info.model.joined, info.spanStart, info.spanEnd, 'ja')
+          : ''
+        : sentenceAround(info);
     openLookup({
       word: info.word,
       sentence: sentence,
       url: location.href,
       title: document.title,
       anchor: buildAnchor(rect),
-      highlightInfo: { node: info.node, start: info.start, end: info.end },
+      highlightInfo:
+        lang === 'ja' ? null : { node: info.node, start: info.start, end: info.end },
+      highlightRange: lang === 'ja' && info.range ? info.range.cloneRange() : null,
+      lang: lang,
       mode: 'word',
       pinned: true
     });
@@ -2277,9 +2691,11 @@
         chrome.storage.local
           .get([STORAGE_KEYS.SETTINGS, STORAGE_KEYS.VOCABULARY])
           .then(function (data) {
-            learnMode = normalizeSettings(
+            var settings = normalizeSettings(
               data ? data[STORAGE_KEYS.SETTINGS] : undefined
-            ).learnMode;
+            );
+            learnMode = settings.learnMode;
+            lookupLanguage = settings.lookupLanguage;
             if (!learnMode) closeLookup();
             applyVocabulary(data ? data[STORAGE_KEYS.VOCABULARY] : undefined);
           })
@@ -2289,7 +2705,9 @@
         chrome.storage.onChanged.addListener(function (changes, areaName) {
           if (areaName !== 'local' || !changes) return;
           if (changes[STORAGE_KEYS.SETTINGS]) {
-            learnMode = normalizeSettings(changes[STORAGE_KEYS.SETTINGS].newValue).learnMode;
+            var settings = normalizeSettings(changes[STORAGE_KEYS.SETTINGS].newValue);
+            learnMode = settings.learnMode;
+            lookupLanguage = settings.lookupLanguage;
             if (!learnMode) closeLookup();
           }
           if (changes[STORAGE_KEYS.VOCABULARY]) {

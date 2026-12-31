@@ -26,12 +26,24 @@
         <div class="toggle-title" id="toggle-title">
           Learn mode <span id="status-dot" class="dot" aria-hidden="true"></span>
         </div>
-        <p id="learn-desc" class="toggle-desc">On: click any English word, or drag to select a phrase.</p>
+        <p id="learn-desc" class="toggle-desc">On: click any word, or drag to select a phrase.</p>
       </div>
       <label class="switch" title="Toggle Learn mode">
         <input type="checkbox" id="learn-toggle" aria-label="Learn mode">
         <span class="slider" aria-hidden="true"></span>
       </label>
+    </section>
+
+    <section class="card language-card" aria-labelledby="language-title">
+      <div class="language-copy">
+        <div class="language-title" id="language-title">Lookup language</div>
+        <p id="language-desc" class="language-desc">Auto: English or 日本語 detected from what you click.</p>
+      </div>
+      <select id="lookup-language" class="select" aria-label="Lookup language">
+        <option value="auto">Auto</option>
+        <option value="en">English</option>
+        <option value="ja">日本語</option>
+      </select>
     </section>
 
     <section class="card access-card" id="access-card" aria-labelledby="access-title" hidden>
@@ -48,8 +60,8 @@
     </section>
 
     <div class="hint">
-      <strong>Learn mode:</strong> click any English word to see its Chinese meanings, pronunciation
-      and examples. Drag to select a phrase.
+      <strong>Learn mode:</strong> click any English or Japanese word to see its Chinese meanings,
+      pronunciation and examples. Drag to select a phrase.
     </div>
 
     <section class="card vocab-card" aria-labelledby="vocab-title">
@@ -75,10 +87,11 @@
     </button>
 
     <p class="foot">
-      Only the word or phrase you look up is sent to the dictionary service. Your vocabulary
-      book stays on this computer.
+      Only the word or phrase you look up is sent to the dictionary and translation services.
+      Your vocabulary book stays on this computer.
     </p>
   </main>
+  <script src="../shared/ja-lang.js"></script>
   <script src="../shared/text-tools.js"></script>
   <script src="../shared/vocabulary-data.js"></script>
   <script src="../shared/settings-store.js"></script>

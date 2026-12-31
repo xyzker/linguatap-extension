@@ -16,13 +16,22 @@
   });
 
   var DEFAULT_SETTINGS = Object.freeze({
-    learnMode: true
+    learnMode: true,
+    // 'auto' detects English vs. Japanese from the clicked text and page context;
+    // 'en' and 'ja' force one language.
+    lookupLanguage: 'auto'
   });
+
+  function normalizeLookupLanguage(value) {
+    if (value === 'en' || value === 'ja') return value;
+    return 'auto';
+  }
 
   function normalizeSettings(raw) {
     return {
       learnMode:
-        raw && typeof raw.learnMode === 'boolean' ? raw.learnMode : DEFAULT_SETTINGS.learnMode
+        raw && typeof raw.learnMode === 'boolean' ? raw.learnMode : DEFAULT_SETTINGS.learnMode,
+      lookupLanguage: normalizeLookupLanguage(raw ? raw.lookupLanguage : undefined)
     };
   }
 
@@ -52,6 +61,7 @@
   return {
     STORAGE_KEYS: STORAGE_KEYS,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    normalizeLookupLanguage: normalizeLookupLanguage,
     normalizeSettings: normalizeSettings,
     loadSettings: loadSettings,
     saveSettings: saveSettings

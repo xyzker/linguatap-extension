@@ -77,6 +77,30 @@ test('normalizeEntry cleans, bounds and recomputes the id', () => {
   assert.equal(vocabulary.normalizeEntry(null), null);
 });
 
+test('Japanese entries keep their language, reading and base form', () => {
+  const entry = vocabulary.normalizeEntry({
+    word: '食べました',
+    language: 'ja',
+    lemma: '食べる',
+    ipa: 'たべる',
+    meanings: [{ partOfSpeech: '他下一', meanings: ['吃'] }],
+    examples: [{ english: 'わたしは食べました。', highlight: '食べました', chinese: '我吃了。' }],
+    savedAt: 2
+  });
+  assert.ok(entry);
+  assert.equal(entry.id, 'ja:食べました');
+  assert.equal(entry.language, 'ja');
+  assert.equal(entry.lemma, '食べる');
+  assert.equal(entry.ipa, 'たべる');
+  assert.equal(vocabulary.matchesQuery(entry, '食べる'), true);
+  assert.equal(vocabulary.matchesQuery(entry, 'たべる'), true);
+  // Even stored entries without a language field are recognised as Japanese by script.
+  const old = vocabulary.normalizeEntry({ word: '学校', ipa: 'がっこう' });
+  assert.equal(old.id, 'ja:学校');
+  assert.equal(old.language, 'ja');
+  assert.equal(vocabulary.filterVocabulary([entry], '', 'WORDS').length, 1);
+});
+
 test('normalizeEntries keeps one copy of each id and drops broken rows', () => {
   const entries = vocabulary.normalizeEntries([
     { word: 'word', meanings: [{ partOfSpeech: 'n.', meanings: ['单词'] }] },

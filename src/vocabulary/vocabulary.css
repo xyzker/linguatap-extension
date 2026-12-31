@@ -429,6 +429,17 @@ a:focus-visible,
   color: var(--accent);
 }
 
+.word-romaji {
+  font-style: italic;
+  opacity: 0.82;
+}
+
+.word-lemma {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
 .word-meaning {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -558,6 +569,13 @@ a:focus-visible,
   font-size: 24px;
 }
 
+.detail-lemma {
+  margin-top: 3px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .detail-pron {
   display: inline-flex;
   align-items: center;
@@ -589,6 +607,12 @@ a:focus-visible,
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.4px;
+}
+
+.detail-pron .pron-romaji {
+  font-weight: 500;
+  font-style: italic;
+  opacity: 0.82;
 }
 
 .detail-close {

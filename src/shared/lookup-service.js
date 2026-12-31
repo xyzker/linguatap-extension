@@ -5,11 +5,14 @@
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./youdao.js'));
+    module.exports = factory(require('./youdao.js'), require('./ja-dictionary.js'));
   } else {
-    root.LinguaTap = Object.assign(root.LinguaTap || {}, factory(root.LinguaTap || {}));
+    root.LinguaTap = Object.assign(
+      root.LinguaTap || {},
+      factory(root.LinguaTap || {}, root.LinguaTap || {})
+    );
   }
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (youdao) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (youdao, jaDictionaryModule) {
   'use strict';
 
   var MAX_YOUDAO_ENTRIES = youdao.MAX_YOUDAO_ENTRIES || 200;
@@ -90,14 +93,25 @@
     }
   }
 
-  /** The card's single entry point; a missing entry and an unreachable server stay distinct. */
+  /**
+   * The card's single entry point for English and Japanese; a missing entry and an
+   * unreachable server stay distinct. The language comes from the lookup request
+   * ('en' by default, 'ja' for Japanese).
+   */
   class LookupRepository {
-    constructor(dictionary) {
+    constructor(dictionary, jaDictionary) {
       this.dictionary = dictionary || new YoudaoDictionary();
+      this.jaDictionary =
+        jaDictionary ||
+        (jaDictionaryModule && typeof jaDictionaryModule.JapaneseDictionary === 'function'
+          ? new jaDictionaryModule.JapaneseDictionary()
+          : null);
     }
 
-    async lookup(word) {
-      var result = await this.dictionary.lookup(word);
+    async lookup(word, language) {
+      var dictionary =
+        language === 'ja' && this.jaDictionary ? this.jaDictionary : this.dictionary;
+      var result = await dictionary.lookup(word);
       if (result && result.status === 'found') {
         return { entry: result.entry, problem: null };
       }

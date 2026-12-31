@@ -8,8 +8,10 @@
  *      toolbar badge in step with Learn mode.
  */
 importScripts(
+  '/src/shared/ja-lang.js',
   '/src/shared/text-tools.js',
   '/src/shared/youdao.js',
+  '/src/shared/ja-dictionary.js',
   '/src/shared/host-access.js',
   '/src/shared/lookup-service.js',
   '/src/shared/vocabulary-data.js',
@@ -17,6 +19,7 @@ importScripts(
 );
 
 const LT = self.LinguaTap;
+const JA = LT.JA || null;
 
 const MAX_LOOKUP_CHARS = LT.MAX_LOOKUP_CHARS;
 const MAX_LOOKUP_WORDS = LT.MAX_LOOKUP_WORDS;
@@ -95,15 +98,24 @@ async function deleteEntry(id) {
 
 // ---- Dictionary lookup ----------------------------------------------------
 
-async function performLookup(rawWord) {
+async function performLookup(rawWord, rawLang) {
+  const lang = rawLang === 'ja' ? 'ja' : 'en';
   const word = cleanLookupText(typeof rawWord === 'string' ? rawWord : '');
-  if (!word || !/\p{L}/u.test(word)) return { entry: null, problem: 'NOT_FOUND' };
-  if (word.length > MAX_LOOKUP_CHARS || word.split(/\s+/).length > MAX_LOOKUP_WORDS) {
-    return { entry: null, problem: 'NOT_FOUND' };
+  if (!word) return { entry: null, problem: 'NOT_FOUND' };
+  if (lang === 'ja') {
+    if (!JA || !JA.hasJapaneseChar(word)) return { entry: null, problem: 'NOT_FOUND' };
+    if (word.length > MAX_LOOKUP_CHARS || JA.countWords(word) > MAX_LOOKUP_WORDS) {
+      return { entry: null, problem: 'NOT_FOUND' };
+    }
+  } else {
+    if (!/\p{L}/u.test(word)) return { entry: null, problem: 'NOT_FOUND' };
+    if (word.length > MAX_LOOKUP_CHARS || word.split(/\s+/).length > MAX_LOOKUP_WORDS) {
+      return { entry: null, problem: 'NOT_FOUND' };
+    }
   }
   // "Site access: On click" withholds the host permission, so fetch would fail as CORS.
   if (!(await hasYoudaoHostAccess())) return { entry: null, problem: 'PERMISSION' };
-  const outcome = await lookupRepository.lookup(word);
+  const outcome = await lookupRepository.lookup(word, lang);
   let problem = outcome.problem || null;
   if (problem && typeof navigator !== 'undefined' && navigator.onLine === false) {
     problem = 'OFFLINE';
@@ -155,7 +167,7 @@ async function ensureOffscreenDocument() {
   }
 }
 
-async function playPronunciation(rawText) {
+async function playPronunciation(rawText, rawLang) {
   const text = cleanSpeechText(rawText);
   if (!text) return { ok: false };
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false };
@@ -168,7 +180,7 @@ async function playPronunciation(rawText) {
     const response = await chrome.runtime.sendMessage({
       target: 'offscreen',
       type: 'PLAY_AUDIO',
-      url: youdaoVoiceUrl(text).toString()
+      url: youdaoVoiceUrl(text, rawLang === 'ja' ? 'ja' : 'en').toString()
     });
     return { ok: Boolean(response && response.ok) };
   } catch (_error) {
@@ -202,13 +214,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   switch (message.type) {
     case 'LINGUATAP_LOOKUP':
-      performLookup(message.word)
+      performLookup(message.word, message.lang)
         .then(sendResponse)
         .catch(() => sendResponse({ entry: null, problem: 'NETWORK' }));
       return true;
 
     case 'LINGUATAP_SPEAK':
-      playPronunciation(message.text)
+      playPronunciation(message.text, message.lang)
         .then(sendResponse)
         .catch(() => sendResponse({ ok: false }));
       return true;
