@@ -1983,8 +1983,10 @@
       lookupState.loading = false;
       lookupState.entry = entry;
       lookupState.problem = problem;
-      lookupState.displayWord = entry && entry.word ? entry.word : query;
-      lookupState.savedId = vocabularyId(lookupState.displayWord, lookupState.lang);
+      // Keep the word from the page: Youdao's headword can differ (dive-bombers ->
+      // dive bomber), which would save a word the saved-word underline can never match.
+      lookupState.displayWord = query;
+      lookupState.savedId = vocabularyId(query, lookupState.lang);
       lookupState.saved = !!savedWordIds[lookupState.savedId];
       var shouldSave = !!lookupState.pendingSave;
       lookupState.pendingSave = false;
@@ -2084,7 +2086,7 @@
   function saveLookup() {
     var state = lookupState;
     if (!state || state.loading || state.saved || state.saving || state.removing) return;
-    var word = (state.displayWord || state.query || '').trim();
+    var word = (state.query || state.displayWord || '').trim();
     if (!word) return;
     var entry = {
       word: word,
