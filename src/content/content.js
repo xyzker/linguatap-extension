@@ -797,7 +797,7 @@
         if (parent.closest && parent.closest('[data-linguatap-ui]')) {
           return NodeFilter.FILTER_REJECT;
         }
-        if (isYoutubeLanguageReactorUi(parent)) return NodeFilter.FILTER_REJECT;
+        if (isIgnoredYoutubeUi(parent)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       }
     });
@@ -1370,8 +1370,52 @@
     return !!element.closest(YTLR_UI_SELECTOR);
   }
 
+  /*
+   * YouTube's own menus and transient player chrome (the settings menu,
+   * context menu, panel lists, tooltips, control bars, popup containers and
+   * dialogs) are not page text. Clicking an item there must never start a
+   * lookup, underline saved words, or leave the word card floating over an
+   * open menu, so those widgets are skipped the same way Language Reactor's
+   * UI is.
+   */
+  var YOUTUBE_MENU_SELECTOR = [
+    '.ytp-popup',
+    '.ytp-settings-menu',
+    '.ytp-contextmenu',
+    '.ytp-panel',
+    '.ytp-panel-menu',
+    '.ytp-menuitem',
+    '.ytp-tooltip',
+    '.ytp-chrome-top',
+    '.ytp-chrome-bottom',
+    '.ytp-chrome-controls',
+    'tp-yt-paper-dialog',
+    'tp-yt-paper-listbox',
+    'ytd-menu-popup-renderer',
+    'ytd-multi-page-menu-renderer',
+    'ytd-popup-container'
+  ].join(',');
+
+  function isYoutubeMenuUi(node) {
+    if (!node) return false;
+    var element = node.nodeType === 3 ? node.parentElement : node;
+    if (!element || !element.closest) return false;
+    return !!element.closest(YOUTUBE_MENU_SELECTOR);
+  }
+
+  function isIgnoredYoutubeUi(node) {
+    return isYoutubeLanguageReactorUi(node) || isYoutubeMenuUi(node);
+  }
+
+  function isYoutubePlayerUi(node) {
+    if (!node) return false;
+    var element = node.nodeType === 3 ? node.parentElement : node;
+    if (!element || !element.closest) return false;
+    return !!element.closest('.html5-video-player');
+  }
+
   function isPageChrome(element) {
-    if (isYoutubeLanguageReactorUi(element)) return true;
+    if (isIgnoredYoutubeUi(element)) return true;
     if (!element || !element.closest) return false;
     return !!element.closest(
       'a,button,input,textarea,select,option,label,summary,' +
@@ -2366,7 +2410,7 @@
         ? selection.anchorNode.parentElement
         : selection.anchorNode;
     if (isEditable(anchorEl) || isPageChrome(anchorEl)) return null;
-    if (isYoutubeLanguageReactorUi(selection.focusNode)) return null;
+    if (isIgnoredYoutubeUi(selection.focusNode)) return null;
 
     var beforeText = '';
     try {
@@ -2512,9 +2556,10 @@
 
   function onPointerDown(event) {
     if (eventOnPluginUi(event)) return;
-    if (isYoutubeLanguageReactorUi(event.target)) {
-      // Interacting with Language Reactor's subtitles dismisses our card and
-      // never becomes a LinguaTap pointer press or selection lookup.
+    if (isIgnoredYoutubeUi(event.target)) {
+      // Interacting with Language Reactor's subtitles or YouTube's own menus
+      // dismisses our card and never becomes a LinguaTap pointer press or
+      // selection lookup.
       cancelSelectionTimer();
       if (lookupState) closeLookup();
       return;
@@ -2611,6 +2656,12 @@
     });
   }
 
+  function onDocumentContextMenu(event) {
+    // Right-clicking the YouTube player opens its own context menu; close our
+    // card so it never covers that menu.
+    if (lookupState && isYoutubePlayerUi(event.target)) closeLookup();
+  }
+
   function onSelectionChange() {
     if (!learnMode || pointerDown) return;
     if (selectionTimer) return;
@@ -2670,6 +2721,7 @@
 
   function init() {
     document.addEventListener('click', onDocumentClick, true);
+    document.addEventListener('contextmenu', onDocumentContextMenu, true);
     document.addEventListener('selectionchange', onSelectionChange);
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('pointerup', onPointerUp, true);

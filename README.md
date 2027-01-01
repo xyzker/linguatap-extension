@@ -278,6 +278,10 @@ Manual test checklist:
   regions, scripts/styles and LinguaTap's own UI) and caps ranges at 4000 per page, like the
   Android helper. Text inside other extensions' closed shadow roots or cross-origin iframes is not
   scanned.
+- On YouTube, LinguaTap works on page text (titles, descriptions, comments) but skips Language
+  Reactor's overlay/sidebar/card and YouTube's own player and site menus (settings menu, context
+  menu, tooltips, control bars, popups and dialogs), so clicking a menu item never starts a lookup
+  or leaves the word card over an open menu.
 - Single-word lookups stay click-triggered; drag-selecting multiple words opens the phrase card
   automatically (Japanese phrases are counted with the segmenter because they have no spaces).
 - In Japanese **Auto** mode a kanji-only word uses the surrounding kana or the nearest `lang="ja"`
